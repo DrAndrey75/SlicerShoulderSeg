@@ -214,6 +214,41 @@ def test_shifted_clavicle_keeps_a_lateral_20mm_fragment(tmp_path):
         assert report["series"][case]["split"]["fragments"]["M"]["reason"] == "carved"
 
 
+def _paint_fragments(master):
+    painted = master.copy()
+    humerus = np.argwhere(master == 1)
+    painted[master == 1] = 1
+    painted[tuple(humerus[humerus[:, 2] >= np.median(humerus[:, 2])].T)] = 16
+    scapula = master == 2
+    coords = np.argwhere(scapula)
+    painted[scapula] = 2
+    painted[tuple(coords[coords[:, 1] <= np.quantile(coords[:, 1], 0.25)].T)] = 17
+    painted[tuple(coords[coords[:, 0] >= np.quantile(coords[:, 0], 0.75)].T)] = 19
+    painted[tuple(coords[coords[:, 2] >= np.quantile(coords[:, 2], 0.75)].T)] = 20
+    # Later writes can overlap. Keep one label per voxel and require every fragment.
+    painted[scapula & (master == 2) & (painted == 2)] = 2
+    return painted
+
+
+def test_per_series_fragments_stay_non_empty(tmp_path):
+    image, master = _master_from_phantom()
+    painted = _paint_fragments(master)
+    for label in (16, 17, 19, 20):
+        assert (painted == label).any(), label
+    other = painted.copy()
+    report = harmonise_study(
+        [
+            _item("ref_T1_Cor", image, nib.Nifti1Image(painted, image.affine), tmp_path / "frag_ref.nii.gz"),
+            _item("mov_PD_Sag", image, nib.Nifti1Image(other, image.affine), tmp_path / "frag_mov.nii.gz"),
+        ],
+        tmp_path / "fragments",
+    )
+    for case in ("ref_T1_Cor", "mov_PD_Sag"):
+        harmonised = np.asarray(nib.load(str(tmp_path / "fragments" / case / "harmonised.nii.gz")).dataobj)
+        for label in (16, 17, 19, 20):
+            assert (harmonised == label).any(), (case, label, report["series"][case]["split"])
+
+
 def test_manifest_groups_left_and_right(tmp_path):
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")

@@ -709,13 +709,39 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             split_report = {"status": "unchanged", "reason": "empty mask"}
         else:
             master, split_report = split_to_master(whole, item["image"].affine, series_planes)
+            original = item["labels_arr"]
+            for label, name, rest in ((16, "H", 1), (17, "G", 2), (19, "A", 2), (20, "C", 2)):
+                fragment = dict((split_report.get("fragments") or {}).get(name) or {})
+                if (master == label).any() or not (original == label).any():
+                    continue
+                # Keep a successful shared fragment. Restore the per-series piece
+                # only onto the parent rest label, so another carved fragment stays.
+                restore = (original == label) & (master == rest)
+                if not restore.any():
+                    continue
+                rejected = fragment.get("reason") == "shared_cut_rejected"
+                master[restore] = label
+                fragment["reason"] = "per_series_fragment_restored"
+                fragment["voxels"] = int((master == label).sum())
+                split_report.setdefault("fragments", {})[name] = fragment
+                item["flags"].append("per_series_fragment_restored")
+                if rejected:
+                    item["flags"].append("shared_cut_rejected")
+            unresolved = split_report.get("unresolved")
+            if isinstance(unresolved, list):
+                split_report["unresolved"] = [
+                    name
+                    for name in unresolved
+                    if ((split_report.get("fragments") or {}).get(name) or {}).get("reason")
+                    not in ("carved", "per_series_fragment_restored")
+                ]
             if "M" in planes:
                 rotation, translation = _bone_transform_for(item, "clavicle")
                 shared_m = _plane_in_series(planes["M"], rotation, translation)
                 local = (split_report.get("fragments") or {}).get("M") or {}
                 clavicle = np.isin(item["labels_arr"], (3, 18))
                 if clavicle.any():
-                    from .bone_split import SHARED_CUT_MAX_FRACTION
+                    from .bone_split import SHARED_CUT_MAX_FRACTION, _acromial_end_and_axis
                     from .cutoffs import cut_mask, plane_from_dict
 
                     try:
@@ -724,7 +750,14 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
                         fraction = float(lateral.sum()) / float(clavicle.sum())
                     except ValueError:
                         fraction = None
-                    if fraction is None or fraction == 0.0 or fraction > SHARED_CUT_MAX_FRACTION["M"]:
+                    scapula = np.isin(item["labels_arr"], (2, 17, 19, 20))
+                    identified = _acromial_end_and_axis(clavicle, scapula, item["image"].affine)
+                    length = None if identified is None else identified[2]
+                    # A correct lateral 20 mm piece is more than 60% of a clavicle
+                    # shorter than about 34 mm. Do not treat that as a bad cut.
+                    short_enough = length is not None and length < (20.0 / SHARED_CUT_MAX_FRACTION["M"])
+                    too_much = fraction is not None and fraction > SHARED_CUT_MAX_FRACTION["M"] and not short_enough
+                    if fraction is None or fraction == 0.0 or too_much:
                         item["flags"].append("shared_cut_rejected")
                     local_normal = local.get("normal")
                     if local_normal is not None:

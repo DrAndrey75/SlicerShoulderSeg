@@ -41,15 +41,14 @@ PRIMARY_VARIANT = {
     "M": "M_20mm",
 }
 SCAPULA_PLANES = ("G", "C", "A")
-# A shared or supplied cut is rejected when it takes none of the parent bone,
-# or more than this fraction of it. Label 18 uses the existing 60% clavicle guard.
+# Hard rejects: an empty fragment, and a clavicle cut that takes more than 60%
+# of the bone. H, G, A, and C have no upper fraction limit. A cropped humerus
+# can be almost entirely head, and a raw acromion half-space can cover most of
+# the scapula before the G/A/C overlap is resolved.
 SHARED_CUT_MAX_FRACTION = {
-    "H": 0.90,
-    "G": 0.40,
-    "A": 0.40,
-    "C": 0.30,
     "M": 0.60,
 }
+SHORT_CLAVICLE_MM = 25.0
 
 
 def load_planes(path: Path | None) -> dict[str, Any]:
@@ -150,7 +149,7 @@ def _acromial_end_and_axis(clavicle: np.ndarray, scapula: np.ndarray, affine: np
     other = end_b if dist_a < dist_b else end_a
     medial = other - tip
     length = float(np.linalg.norm(medial))
-    if length < 20.0:
+    if length < 8.0:
         return None
     return tip, medial / length, length
 
@@ -161,10 +160,13 @@ def _carve_m20(clavicle: np.ndarray, scapula: np.ndarray, affine: np.ndarray):
         return None, "acromial end or clavicle axis could not be identified; fragment left empty"
     tip, axis, length = identified
     plane = plane_at_distance_along_axis("M", tip, axis, 20.0, status="draft")
+    # Label 18 is always the lateral piece, measured from the tip nearest the
+    # scapula. A short clavicle can put more than 60% of the bone in that piece.
+    # Do not flip the cut onto the medial end.
     lateral = cut_mask(clavicle, affine, plane)
-    if lateral.sum() > 0.6 * max(int(clavicle.sum()), 1):
-        lateral = clavicle & ~lateral
-    if not lateral.any() or lateral.sum() == clavicle.sum():
+    if not lateral.any():
+        return None, "M_20mm plane did not separate a lateral clavicle fragment; fragment left empty"
+    if lateral.sum() == clavicle.sum() and length >= 20.0:
         return None, "M_20mm plane did not separate a lateral clavicle fragment; fragment left empty"
     return (lateral, plane, length), "carved"
 
@@ -218,20 +220,12 @@ def split_to_master(
             report["fragments"][name] = entry
             continue
         kept = cut_mask(parent, affine, plane)
-        fraction = float(kept.sum()) / float(max(int(parent.sum()), 1))
-        limit = SHARED_CUT_MAX_FRACTION[name]
-        if kept.sum() == 0 or fraction > limit:
-            entry["reason"] = "shared_cut_rejected"
-            entry["status"] = "cutoff_unresolved"
-            entry["fraction"] = round(fraction, 3)
-            report["fragments"][name] = entry
-            report.setdefault("flags", []).append("shared_cut_rejected")
-            continue
         kept_masks[name] = kept
         entry.update({"status": plane.status, "reason": "carved", "plane_status": plane.status})
         report["fragments"][name] = entry
 
-    # Scapula fragments: overlap stays on the rest label.
+    # Scapula fragments: overlap stays on the rest label. Fraction checks run
+    # only after this overlap is resolved.
     scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
     conflict = np.zeros(out.shape, bool)
     for i, left in enumerate(scap_names):
@@ -245,13 +239,19 @@ def split_to_master(
                 "G/A/C overlap; overlapping voxels left on scapula_rest; no priority was invented"
             )
 
+    for name, mask in list(kept_masks.items()):
+        if mask.any():
+            continue
+        kept_masks.pop(name)
+        report["fragments"][name]["reason"] = "shared_cut_rejected"
+        report["fragments"][name]["status"] = "cutoff_unresolved"
+        report["fragments"][name]["voxels"] = 0
+        report.setdefault("flags", []).append("shared_cut_rejected")
+
     for name, mask in kept_masks.items():
         frag = FRAGMENT_OF_PLANE[name][0]
         out[mask] = frag
         report["fragments"][name]["voxels"] = int(mask.sum())
-        if not mask.any():
-            report["fragments"][name]["reason"] = "cutoff_unresolved"
-            report["fragments"][name]["status"] = "cutoff_unresolved"
 
     m_entry = {
         "label": 18,
@@ -303,6 +303,9 @@ def split_to_master(
                         "normal": [round(float(x), 4) for x in plane.normal],
                     }
                 )
+                if length < SHORT_CLAVICLE_MM:
+                    m_entry["short_clavicle_m20"] = True
+                    report.setdefault("flags", []).append("short_clavicle_m20")
                 if m_entry.get("shared_cut_rejected"):
                     m_entry["fallback"] = "per-series M_20mm"
     report["fragments"]["M"] = m_entry

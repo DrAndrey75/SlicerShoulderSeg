@@ -19,8 +19,9 @@ All notable changes to SlicerShoulderSeg are recorded here. The format follows K
 - The datastore guard refuses an output folder placed in a MONAI Label dataset root, including through a symlink, and checks every write path before creating a directory or temp file.
 - A clavicle-only registration is no longer applied to the whole series. A transform that lowers bone Dice or increases median surface distance is reverted and flagged `registration_rejected_worse`.
 - LLM preview accepts common JSON variants, retries once, and reports `no valid edits` instead of crashing when the model omits an edits list.
-- Cross-series label 18 is carved on each series from its own clavicle. Shared planes are mapped through the reference frame, and a cut that takes none or too much of the parent bone is rejected.
+- Cross-series label 18 is carved on each series from its own clavicle. Shared planes are mapped through the reference frame. A cut that takes none of the parent bone is rejected, and a clavicle cut that takes more than 60% of a long clavicle is rejected.
 - LLM edits accept common field aliases. A reply whose edits are all rejected is reported as `no valid edits`, with a clear missing-field reason.
+- Label 18 stays the lateral clavicle piece on a short clavicle. Shared H, G, A, and C cuts are checked after overlap resolution, and a rejected cut falls back to the per-series fragment.
 
 ## 0.2.2 — 2026-12-29
 

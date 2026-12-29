@@ -98,13 +98,74 @@ def test_supplied_m_plane_falls_back_when_it_takes_the_whole_clavicle():
     assert int((master == 18).sum()) < 0.6 * int((labels == 3).sum())
 
 
-def test_supplied_h_plane_is_rejected_when_it_keeps_the_whole_humerus():
+def test_humeral_head_can_fill_a_cropped_humerus():
     labels, affine = _clavicle_phantom()
+    # The visible humerus lies entirely on the kept side of this plane.
     planes = {"H": {"status": "draft", "variant": "H_surgical_neck", "point_mm": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0]}}
+    master, report = split_to_master(labels, affine, planes)
+    assert report["fragments"]["H"]["reason"] == "carved"
+    assert (master == 16).any()
+    assert not (master == 1).any()
+
+
+def test_empty_shared_h_cut_is_rejected():
+    labels, affine = _clavicle_phantom()
+    planes = {"H": {"status": "draft", "variant": "H_surgical_neck", "point_mm": [0.0, 0.0, 100.0], "normal": [0.0, 0.0, 1.0]}}
     master, report = split_to_master(labels, affine, planes)
     assert report["fragments"]["H"]["reason"] == "shared_cut_rejected"
     assert not (master == 16).any()
     assert (master == 1).any()
+
+
+def test_short_clavicle_keeps_the_lateral_piece():
+    shape = (24, 56, 20)
+    labels = np.zeros(shape, np.uint8)
+    # Measured clavicle length is 28 mm. The lateral end is the low-index end beside the scapula.
+    labels[10:14, 8:40, 8:12] = 3
+    labels[8:18, 2:10, 4:16] = 2
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    master, report = split_to_master(labels, affine, planes={})
+    assert report["fragments"]["M"]["reason"] == "carved", report["fragments"]["M"]
+    assert report["fragments"]["M"]["clavicle_length_mm"] == 28.0
+    assert (master == 18).any()
+    assert (master == 3).any()
+    assert np.array_equal(np.isin(master, (3, 18)), labels == 3)
+    assert np.argwhere(master == 18)[:, 1].mean() < np.argwhere(master == 3)[:, 1].mean()
+    # The lateral 20 mm is more than 60% of this 28 mm clavicle and must stay lateral.
+    assert int((master == 18).sum()) > 0.6 * int((labels == 3).sum())
+    # The medial remainder must not be labelled 18.
+    assert np.argwhere(master == 18)[:, 1].max() < np.argwhere(master == 3)[:, 1].min()
+
+
+def test_clavicle_shorter_than_25mm_is_flagged():
+    shape = (24, 48, 20)
+    labels = np.zeros(shape, np.uint8)
+    labels[10:14, 8:36, 8:12] = 3
+    labels[8:18, 2:10, 4:16] = 2
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    master, report = split_to_master(labels, affine, planes={})
+    assert report["fragments"]["M"]["clavicle_length_mm"] < 25.0
+    assert report["fragments"]["M"]["short_clavicle_m20"] is True
+    assert "short_clavicle_m20" in report["flags"]
+    assert np.argwhere(master == 18)[:, 1].mean() < np.argwhere(master == 3)[:, 1].mean()
+
+
+def test_raw_acromion_half_space_is_kept_after_overlap():
+    shape = (40, 40, 40)
+    labels = np.zeros(shape, np.uint8)
+    labels[10:30, 10:30, 10:30] = 2
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    # The raw acromion half-space is 80% of the scapula. After the glenoid overlap
+    # is removed, the remaining acromion is the correct fragment and must stay.
+    planes = {
+        "A": {"status": "draft", "variant": "A_spine_transition", "point_mm": [0.0, 0.0, 14.0], "normal": [0.0, 0.0, 1.0]},
+        "G": {"status": "draft", "variant": "G_neck_transition", "point_mm": [16.0, 0.0, 0.0], "normal": [-1.0, 0.0, 0.0]},
+    }
+    master, report = split_to_master(labels, affine, planes)
+    assert report["fragments"]["A"]["reason"] == "carved", report["fragments"]["A"]
+    assert (master == 19).any()
+    assert (master == 17).any()
+    assert (master == 2).any()
 
 
 def test_m20_carves_lateral_clavicle_when_axis_resolves():
