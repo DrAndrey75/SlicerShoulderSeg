@@ -23,6 +23,7 @@ All notable changes to SlicerShoulderSeg are recorded here. The format follows K
 - LLM edits accept common field aliases. A reply whose edits are all rejected is reported as `no valid edits`, with a clear missing-field reason.
 - Label 18 stays the lateral clavicle piece on a short clavicle. Shared H, G, A, and C cuts are checked after overlap resolution, and a rejected cut falls back to the per-series fragment.
 - Glenoid, acromion, and coracoid are cut on separate axes. Overlapping voxels go to the nearest fragment, a tilted shared-plane source is skipped, and the cross-series report records each plane origin and normal.
+- A tilted target series uses the mapped shared frame for scapular fragment limits. Label 16 keeps only the humeral-head component nearest the head seed.
 
 ## 0.2.2 — 2026-12-29
 

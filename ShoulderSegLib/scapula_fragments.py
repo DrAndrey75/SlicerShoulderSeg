@@ -64,8 +64,66 @@ def _bones(labels: np.ndarray) -> np.ndarray:
     return bones
 
 
-def _frame_for(labels: np.ndarray, affine: np.ndarray):
+class MappedFrame:
+    """Anatomical frame already expressed in the target series coordinates."""
+
+    def __init__(self, record: dict[str, Any], affine: np.ndarray, shape: tuple[int, ...]):
+        self.affine = np.asarray(affine, float)
+        self.shape = tuple(int(v) for v in shape[:3])
+        self.head_center = np.asarray(record["head_center"], float)
+        self.head_radius = float(record["head_radius"])
+        self.shaft_axis = _unit(np.asarray(record["shaft_axis"], float))
+        self.glenoid_center = np.asarray(record["glenoid_center"], float)
+        self.L = _unit(np.asarray(record["L"], float))
+        self.A = _unit(np.asarray(record["A"], float))
+        self.S = _unit(np.asarray(record["S"], float))
+        self.face_extent = {key: float(value) for key, value in (record.get("face_extent") or {}).items()}
+        self.flags = list(record.get("flags") or [])
+
+    def las(self, phys: np.ndarray) -> np.ndarray:
+        delta = np.asarray(phys, float) - self.glenoid_center
+        return np.stack([delta @ self.L, delta @ self.A, delta @ self.S], axis=1)
+
+
+def frame_record(frame) -> dict[str, Any]:
+    return {
+        "head_center": [float(v) for v in frame.head_center],
+        "head_radius": float(frame.head_radius),
+        "shaft_axis": [float(v) for v in frame.shaft_axis],
+        "glenoid_center": [float(v) for v in frame.glenoid_center],
+        "L": [float(v) for v in frame.L],
+        "A": [float(v) for v in frame.A],
+        "S": [float(v) for v in frame.S],
+        "face_extent": {key: float(value) for key, value in (frame.face_extent or {}).items()},
+        "flags": list(getattr(frame, "flags", []) or []),
+    }
+
+
+def map_frame_record(record: dict[str, Any], rotation: np.ndarray, translation: np.ndarray) -> dict[str, Any]:
+    """Map a frame with p' = R @ p + t. Directions use R only."""
+    rotation = np.asarray(rotation, float)
+    translation = np.asarray(translation, float)
+
+    def point(name: str) -> list[float]:
+        return [float(v) for v in (rotation @ np.asarray(record[name], float) + translation)]
+
+    def direction(name: str) -> list[float]:
+        return [float(v) for v in _unit(rotation @ np.asarray(record[name], float))]
+
+    mapped = dict(record)
+    mapped["head_center"] = point("head_center")
+    mapped["glenoid_center"] = point("glenoid_center")
+    mapped["shaft_axis"] = direction("shaft_axis")
+    mapped["L"] = direction("L")
+    mapped["A"] = direction("A")
+    mapped["S"] = direction("S")
+    return mapped
+
+
+def _frame_for(labels: np.ndarray, affine: np.ndarray, frame=None):
     bones = _bones(labels)
+    if frame is not None:
+        return frame, bones
     zooms = tuple(float(v) for v in np.linalg.norm(np.asarray(affine, float)[:3, :3], axis=0))
     return build_frame(bones, np.asarray(affine, float), zooms), bones
 
@@ -148,10 +206,10 @@ def _coracoid_axis(frame, scap_phys: np.ndarray, las: np.ndarray) -> tuple[np.nd
     return axis, low, high
 
 
-def estimate_scapula_planes(labels: np.ndarray, affine: np.ndarray) -> dict[str, dict[str, Any]]:
+def estimate_scapula_planes(labels: np.ndarray, affine: np.ndarray, frame=None) -> dict[str, dict[str, Any]]:
     """Return draft G, A, and C planes with distinct axes, or an empty dict."""
     try:
-        frame, bones = _frame_for(labels, affine)
+        frame, bones = _frame_for(labels, affine, frame)
     except Exception:
         return {}
     scap = bones == SCAP
@@ -253,6 +311,7 @@ def carve_scapula_fragments(
     labels: np.ndarray,
     affine: np.ndarray,
     planes: dict[str, Any] | None = None,
+    frame=None,
 ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     """Carve glenoid, acromion, and coracoid. Returns masks and a geometry report."""
     affine = np.asarray(affine, float)
@@ -264,13 +323,13 @@ def carve_scapula_fragments(
         report["reason"] = "parent bone absent"
         return empty, report
     try:
-        frame, bones = _frame_for(labels, affine)
+        frame, bones = _frame_for(labels, affine, frame)
     except Exception as exc:
         report["reason"] = f"frame_unavailable: {type(exc).__name__}: {exc}"
         return empty, report
 
     supplied = planes or {}
-    estimated = estimate_scapula_planes(labels, affine)
+    estimated = estimate_scapula_planes(labels, affine, frame)
     chosen: dict[str, CutPlane] = {}
     for name in ("G", "A", "C"):
         plane = _resolved_plane(name, supplied.get(name))

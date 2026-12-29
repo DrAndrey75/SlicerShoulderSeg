@@ -326,6 +326,93 @@ def test_tilted_source_frame_is_skipped(monkeypatch):
     assert planes["G"]["source_case"] in {"upright_Cor", "upright_b_Cor"}
 
 
+def _tilt_frame_60(frame):
+    """Rotate a built frame 60 degrees and park the glenoid centre on the acromion."""
+    import copy
+
+    # The phantom lateral axis is nearly +Z, so rotate about X to move L by 60 degrees.
+    theta = np.radians(60.0)
+    cosine, sine = np.cos(theta), np.sin(theta)
+    rotation = np.array([[1.0, 0.0, 0.0], [0.0, cosine, -sine], [0.0, sine, cosine]])
+    tilted = copy.copy(frame)
+    tilted.L = rotation @ np.asarray(frame.L, float)
+    tilted.A = rotation @ np.asarray(frame.A, float)
+    tilted.S = rotation @ np.asarray(frame.S, float)
+    tilted.shaft_axis = rotation @ np.asarray(frame.shaft_axis, float)
+    # Index order of the phantom is superior, anterior, lateral. RAS follows that affine.
+    tilted.glenoid_center = np.array([52.0, 36.0, 52.0])
+    tilted.affine = np.asarray(frame.affine, float)
+    return tilted
+
+
+def test_tilted_target_frame_uses_mapped_source_frame(tmp_path, monkeypatch):
+    from ShoulderSegLib.bone_split import split_to_master
+    from ShoulderSegLib.scapula_fragments import estimate_scapula_planes
+    from ShoulderSegLib.stage4 import shoulder_frame
+    from test_master_schema_split import _scapula_process_phantom
+
+    labels, affine = _scapula_process_phantom()
+    tilted_labels = labels.copy()
+    # A corner marker lets the frame builder recognise this series. It stays off the joint.
+    tilted_labels[1, 1, 1] = 1
+    real_build = shoulder_frame.build_frame
+
+    def tilted_build(bones, frame_affine, zooms):
+        built = real_build(bones, frame_affine, zooms)
+        if np.asarray(bones)[1, 1, 1] == 1:
+            return _tilt_frame_60(built)
+        return built
+
+    monkeypatch.setattr(shoulder_frame, "build_frame", tilted_build)
+    monkeypatch.setattr("ShoulderSegLib.scapula_fragments.build_frame", tilted_build)
+
+    # The rotated frame alone must not be trusted to place the scapular fragments.
+    bad = tilted_build(tilted_labels, affine, (1.0, 1.0, 1.0))
+    from ShoulderSegLib.scapula_fragments import axis_angle_deg
+
+    upright = real_build(labels, affine, (1.0, 1.0, 1.0))
+    assert axis_angle_deg(bad.L, upright.L) > 50.0
+    bad_planes = estimate_scapula_planes(tilted_labels, affine, frame=bad)
+    bad_master, _bad_report = split_to_master(tilted_labels, affine, bad_planes, frame=bad)
+    bad_ok = all((bad_master == label).any() for label in (17, 19, 20))
+    if bad_ok:
+        head = np.argwhere(labels == 1).mean(axis=0)
+        glenoid_c = np.argwhere(bad_master == 17).mean(axis=0)
+        acromion_c = np.argwhere(bad_master == 19).mean(axis=0)
+        bad_ok = glenoid_c[2] < head[2] and acromion_c[0] > head[0] and acromion_c[2] > glenoid_c[2]
+    assert not bad_ok
+
+    image = np.zeros(labels.shape, np.float32)
+    image[labels > 0] = 180
+    tilted_image = image.copy()
+    tilted_image[1, 1, 1] = 180
+    image_nii = nib.Nifti1Image(image, affine)
+    report = harmonise_study(
+        [
+            _item("ref_T1_Cor", image_nii, nib.Nifti1Image(labels, affine), tmp_path / "tilt_ref.nii.gz"),
+            _item("upright_PD_Cor", image_nii, nib.Nifti1Image(labels.copy(), affine), tmp_path / "tilt_up.nii.gz"),
+            _item("mov_T2_Cor", nib.Nifti1Image(tilted_image, affine), nib.Nifti1Image(tilted_labels, affine), tmp_path / "tilt_mov.nii.gz"),
+        ],
+        tmp_path / "tilted",
+    )
+    assert "source_frame_tilted" in report["series"]["mov_T2_Cor"]["flags"]
+    assert report["series"]["mov_T2_Cor"]["mapped_frame"] is True
+    assert report["shared_frame_source"] in {"ref_T1_Cor", "upright_PD_Cor"}
+    harmonised = np.asarray(nib.load(str(tmp_path / "tilted" / "mov_T2_Cor" / "harmonised.nii.gz")).dataobj)
+    for label in (17, 19, 20):
+        assert (harmonised == label).any(), (label, report["series"]["mov_T2_Cor"]["split"])
+    head = np.argwhere(labels == 1).mean(axis=0)
+    glenoid_c = np.argwhere(harmonised == 17).mean(axis=0)
+    acromion_c = np.argwhere(harmonised == 19).mean(axis=0)
+    coracoid_c = np.argwhere(harmonised == 20).mean(axis=0)
+    assert glenoid_c[2] < head[2]
+    assert acromion_c[0] > head[0]
+    assert acromion_c[2] > glenoid_c[2]
+    assert coracoid_c[1] > glenoid_c[1]
+    assert coracoid_c[1] > acromion_c[1]
+    assert report["series"]["mov_T2_Cor"]["split"]["fragments"]["A"]["reason"] == "carved"
+
+
 def test_manifest_groups_left_and_right(tmp_path):
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")

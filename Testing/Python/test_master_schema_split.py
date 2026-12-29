@@ -223,6 +223,24 @@ def test_scapula_fragments_are_glenoid_acromion_and_coracoid():
         assert report["fragments"][name]["reason"] == "carved"
 
 
+def test_humeral_head_keeps_only_the_seed_component():
+    labels, affine = _scapula_process_phantom()
+    # A detached humerus island sits on the kept side of the head plane.
+    # Index order is superior, anterior, lateral. The plane keeps lateral >= 20 mm.
+    labels[62:70, 8:16, 64:72] = 1
+    planes = {"H": {"status": "draft", "variant": "H_surgical_neck", "point_mm": [20.0, 0.0, 0.0], "normal": [1.0, 0.0, 0.0]}}
+    master, report = split_to_master(labels, affine, planes)
+    head = master == 16
+    island = np.zeros(labels.shape, bool)
+    island[62:70, 8:16, 64:72] = True
+    assert head.any()
+    assert not np.any(head & island)
+    assert np.all(master[island] == 1)
+    assert report["fragments"]["H"]["component"] == "humeral_head_seed"
+    # The kept head component is the one nearest the humeral head, not the island.
+    assert np.argwhere(head)[:, 2].mean() < 62
+
+
 def test_m20_carves_lateral_clavicle_when_axis_resolves():
     shape = (40, 90, 24)
     labels = np.zeros(shape, np.uint8)

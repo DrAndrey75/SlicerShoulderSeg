@@ -171,10 +171,48 @@ def _carve_m20(clavicle: np.ndarray, scapula: np.ndarray, affine: np.ndarray):
     return (lateral, plane, length), "carved"
 
 
+def _humeral_head_seed(labels: np.ndarray, affine: np.ndarray, frame=None) -> np.ndarray | None:
+    if frame is not None and getattr(frame, "head_center", None) is not None:
+        return np.asarray(frame.head_center, float)
+    humerus = np.isin(labels, (1, 16))
+    if not humerus.any():
+        return None
+    from scipy import ndimage as ndi
+
+    zooms = tuple(float(v) for v in np.linalg.norm(np.asarray(affine, float)[:3, :3], axis=0))
+    distance = ndi.distance_transform_edt(humerus, sampling=zooms)
+    index = np.array(np.unravel_index(int(np.argmax(distance)), distance.shape), dtype=float)
+    return index @ np.asarray(affine, float)[:3, :3].T + np.asarray(affine, float)[:3, 3]
+
+
+def _keep_head_component(mask: np.ndarray, affine: np.ndarray, seed: np.ndarray | None) -> np.ndarray:
+    """Keep the humeral-head component that contains the seed, or the nearest one."""
+    if not mask.any() or seed is None:
+        return mask
+    from scipy import ndimage as ndi
+
+    labelled, count = ndi.label(mask, structure=np.ones((3, 3, 3), bool))
+    if count <= 1:
+        return mask
+    coords = np.argwhere(mask)
+    phys = coords @ np.asarray(affine, float)[:3, :3].T + np.asarray(affine, float)[:3, 3]
+    nearest = int(np.argmin(np.linalg.norm(phys - np.asarray(seed, float), axis=1)))
+    chosen = int(labelled[tuple(coords[nearest])])
+    # Prefer the component that contains the seed voxel when the seed lands inside the cut.
+    inverse = np.linalg.inv(np.asarray(affine, float))
+    seed_index = np.rint(inverse[:3, :3] @ np.asarray(seed, float) + inverse[:3, 3]).astype(int)
+    if np.all(seed_index >= 0) and np.all(seed_index < np.asarray(mask.shape)):
+        seed_label = int(labelled[tuple(seed_index)])
+        if seed_label > 0:
+            chosen = seed_label
+    return labelled == chosen
+
+
 def split_to_master(
     task05_labels: np.ndarray,
     affine: np.ndarray,
     planes: dict[str, Any] | None = None,
+    frame=None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Return a master-schema label map and a split report."""
     whole = np.asarray(task05_labels)
@@ -239,7 +277,7 @@ def split_to_master(
         from .scapula_fragments import carve_scapula_fragments
 
         supplied = {name: planes.get(name) for name in SCAPULA_PLANES if name in kept_masks}
-        masks, geom = carve_scapula_fragments(whole, affine, supplied)
+        masks, geom = carve_scapula_fragments(whole, affine, supplied, frame=frame)
         report["scapula_geometry"] = {
             "planes": geom.get("planes"),
             "seeds_mm": geom.get("seeds_mm"),
@@ -304,6 +342,20 @@ def split_to_master(
         report["fragments"][name]["status"] = "cutoff_unresolved"
         report["fragments"][name]["voxels"] = 0
         report.setdefault("flags", []).append("shared_cut_rejected")
+
+    if "H" in kept_masks:
+        seed = _humeral_head_seed(whole, affine, frame)
+        kept_masks["H"] = _keep_head_component(kept_masks["H"], affine, seed)
+        if seed is not None:
+            report["fragments"]["H"]["head_seed_mm"] = [round(float(v), 2) for v in seed]
+        if not kept_masks["H"].any():
+            kept_masks.pop("H")
+            report["fragments"]["H"]["reason"] = "shared_cut_rejected"
+            report["fragments"]["H"]["status"] = "cutoff_unresolved"
+            report["fragments"]["H"]["voxels"] = 0
+            report.setdefault("flags", []).append("shared_cut_rejected")
+        else:
+            report["fragments"]["H"]["component"] = "humeral_head_seed"
 
     for name, mask in kept_masks.items():
         frag = FRAGMENT_OF_PLANE[name][0]

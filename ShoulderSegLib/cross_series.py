@@ -740,6 +740,53 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
     report["shared_planes"] = planes
     report["flags"].extend(plane_flags)
 
+    # A target whose own lateral axis is tilted must not use that frame for
+    # fragment limits. Map a trusted source frame into the series instead.
+    from .scapula_fragments import MappedFrame, axis_angle_deg, frame_record, map_frame_record, median_lateral_axis
+    from .stage4.shoulder_frame import build_frame
+
+    frame_records = {}
+    axes = []
+    for item in series:
+        if item.get("empty"):
+            continue
+        whole = _master_to_whole(item["labels_arr"])
+        affine = np.asarray(item["image"].affine, float)
+        try:
+            bones = np.zeros(whole.shape, np.uint8)
+            bones[whole == 1] = 1
+            bones[whole == 2] = 2
+            bones[whole == 3] = 3
+            zooms = tuple(float(v) for v in np.linalg.norm(affine[:3, :3], axis=0))
+            record = frame_record(build_frame(bones, affine, zooms))
+            frame_records[item["case"]] = record
+            axes.append(np.asarray(record["L"], float))
+            item["lateral_axis"] = [float(v) for v in record["L"]]
+        except Exception:
+            item["lateral_axis"] = None
+    median_axis = median_lateral_axis(axes)
+    source_case = None
+    preferred = (planes.get("G") or {}).get("source_case") or reference["case"]
+    for candidate in [preferred, reference["case"], *[item["case"] for item in series]]:
+        record = frame_records.get(candidate)
+        axis = None if record is None else np.asarray(record["L"], float)
+        if record is None or axis is None or median_axis is None:
+            continue
+        if axis_angle_deg(axis, median_axis) <= 15.0:
+            source_case = candidate
+            break
+    report["shared_frame_source"] = source_case
+
+    def _frame_in_series(record: dict, source_item: dict, target_item: dict):
+        mapped = dict(record)
+        if source_item["case"] != reference["case"]:
+            rotation, translation = _bone_transform_for(source_item, "scapula")
+            mapped = map_frame_record(mapped, rotation, translation)
+        if target_item["case"] != reference["case"]:
+            rotation, translation = _bone_transform_for(target_item, "scapula")
+            mapped = map_frame_record(mapped, rotation.T, -rotation.T @ translation)
+        return MappedFrame(mapped, target_item["image"].affine, target_item["labels_arr"].shape)
+
     # Apply shared H/G/A/C planes to each series' own bone outline.
     # Label 18 is carved on each series from its own clavicle tip and axis.
     # The shared M plane is kept for the orientation check only.
@@ -753,25 +800,45 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             rotation, translation = _bone_transform_for(item, bone) if bone else _transform_of(item["bone_transform"])
             series_planes[name] = _plane_in_series(plane, rotation, translation)
         whole = _master_to_whole(item["labels_arr"])
+        split_frame = None
+        axis = None if item.get("lateral_axis") is None else np.asarray(item["lateral_axis"], float)
+        tilted = (
+            median_axis is not None
+            and axis is not None
+            and axis_angle_deg(axis, median_axis) > 15.0
+        )
+        if tilted:
+            item["flags"].append("source_frame_tilted")
+            source_item = series_by_case.get(source_case) if source_case else None
+            source_record = frame_records.get(source_case) if source_case else None
+            if source_item is not None and source_record is not None:
+                split_frame = _frame_in_series(source_record, source_item, item)
+                item["mapped_frame"] = True
+            else:
+                item["flags"].append("mapped_frame_unavailable")
+                for name in ("G", "A", "C"):
+                    series_planes.pop(name, None)
         if item["empty"]:
             master = item["labels_arr"].copy()
             split_report = {"status": "unchanged", "reason": "empty mask"}
         else:
-            master, split_report = split_to_master(whole, item["image"].affine, series_planes)
+            master, split_report = split_to_master(whole, item["image"].affine, series_planes, frame=split_frame)
             missing = [name for name, label in (("G", 17), ("A", 19), ("C", 20)) if not (master == label).any()]
-            if missing:
+            if missing and not (tilted and split_frame is None):
                 from .scapula_fragments import estimate_scapula_planes
 
-                local_planes = estimate_scapula_planes(whole, item["image"].affine)
+                local_planes = estimate_scapula_planes(whole, item["image"].affine, frame=split_frame)
                 if local_planes:
-                    local_master, local_report = split_to_master(whole, item["image"].affine, {**series_planes, **local_planes})
+                    local_master, local_report = split_to_master(
+                        whole, item["image"].affine, {**series_planes, **local_planes}, frame=split_frame
+                    )
                     for name, label in (("G", 17), ("A", 19), ("C", 20)):
                         if (master == label).any() or not (local_master == label).any():
                             continue
                         master[local_master == label] = label
                         fragment = dict((local_report.get("fragments") or {}).get(name) or {})
                         fragment["reason"] = "carved"
-                        fragment["fallback"] = "series_local_scapula_plane"
+                        fragment["fallback"] = "mapped_source_frame" if split_frame is not None else "series_local_scapula_plane"
                         split_report.setdefault("fragments", {})[name] = fragment
                         item["flags"].append("scapula_fragment_local_fallback")
                     if local_report.get("scapula_geometry"):
@@ -909,6 +976,7 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             "muscle_transform": item.get("muscle_transform"),
             "retained_muscles": retained,
             "split": item.get("split"),
+            "mapped_frame": bool(item.get("mapped_frame")),
             "before": before,
             "after": after,
             "kind": "ai_prelabel",
