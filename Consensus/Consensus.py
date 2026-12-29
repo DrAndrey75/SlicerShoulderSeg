@@ -60,7 +60,8 @@ class Consensus(ScriptedLoadableModule):
         parent.contributors = ["Andrey Zhilyakov and project colleagues"]
         parent.helpText = (
             "Runs MRAnnotator, TotalSegmentator total_mr and task 857, ARM Lab, and MuscleMap, "
-            "then votes into the 15-label Task05 schema. MuscleMap runs only on axial series. "
+            "then votes on whole bones and writes the 20-label shoulder_master_v1 schema. "
+            "Fragments 16-20 are carved only when a cutoff is resolved. MuscleMap runs only on axial series. "
             "MRAnnotator input is reoriented to LAS and the result is mapped back to the original grid. "
             "The result is an AI pre-label and must be reviewed by an expert. "
             "Remote mode sends the series to a MONAI Label companion server for computers with a small GPU."
@@ -345,7 +346,11 @@ class ConsensusLogic(ScriptedLoadableModuleLogic):
             raise RuntimeError(f"source image missing: {src}")
         case = case_dir.name
         volume = slicer.util.loadVolume(str(src), {"name": case, "show": show})
-        schema = json.loads((schema_dir() / "shoulder_task05_consensus_15.json").read_text(encoding="utf-8"))
+        schema_id = ((prov.get("schema") or {}).get("id")) or "shoulder_master_v1"
+        schema_path = schema_dir() / f"{schema_id}.json"
+        if not schema_path.is_file():
+            schema_path = schema_dir() / "shoulder_master_v1.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
         labels = {k: int(v) for k, v in schema["labels"].items() if k != "background"}
         colors = schema.get("colors", {})
         label_node = slicer.util.loadLabelVolume(str(case_dir / "consensus.nii.gz"), {"name": case + "_consensus_label", "show": False})
@@ -379,5 +384,6 @@ class ConsensusTest(ScriptedLoadableModuleTest):
     def runTest(self):
         self.delayDisplay("Consensus module import check")
         self.assertTrue(orchestrator_script().exists())
+        self.assertTrue((schema_dir() / "shoulder_master_v1.json").exists())
         self.assertTrue((schema_dir() / "shoulder_task05_consensus_15.json").exists())
         self.assertIn("mrannotator", MODELS)

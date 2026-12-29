@@ -10,13 +10,13 @@ from urllib import error, parse, request
 import nibabel as nib
 import numpy as np
 
-from .schemas import allowed_values, load_schema
+from .schemas import PRIMARY_SCHEMA_ID, allowed_values, load_schema
 
 
 def validate_pair(
     image_path: Path,
     mask_path: Path,
-    schema_id: str = "shoulder_task05_consensus_15",
+    schema_id: str = PRIMARY_SCHEMA_ID,
     allowed: set[int] | None = None,
 ) -> dict[str, Any]:
     image = nib.load(str(image_path))
@@ -57,7 +57,7 @@ def push_mask(
     case_id: str,
     *,
     apply: bool = False,
-    schema_id: str = "shoulder_task05_consensus_15",
+    schema_id: str = PRIMARY_SCHEMA_ID,
     tag: str = "original",
 ) -> dict[str, Any]:
     """Copy a validated mask into a local MONAI Label datastore layout.
@@ -91,7 +91,7 @@ def pull_mask(
     token: str = "",
     tag: str = "final",
     image_path: Path | None = None,
-    schema_id: str = "shoulder_task05_consensus_15",
+    schema_id: str = PRIMARY_SCHEMA_ID,
     apply: bool = False,
 ) -> dict[str, Any]:
     """Download a label from a MONAI Label server. Validates after download.

@@ -39,7 +39,7 @@ class MONAILabelExchange(ScriptedLoadableModule):
         parent.dependencies = []
         parent.contributors = ["Andrey Zhilyakov and project colleagues"]
         parent.helpText = (
-            "Check a mask against its image (shape, affine, labels 0..15) and push or pull it. "
+            "Check a mask against its image (shape, affine, labels 0..20) and push or pull it. "
             "Writes happen only after you confirm. Dry-run is the default."
         )
         parent.acknowledgementText = "Uses the MONAI Label HTTP API. MONAI Label is Apache-2.0."
@@ -64,7 +64,8 @@ class MONAILabelExchangeWidget(ScriptedLoadableModuleWidget):
         self.caseId = qt.QLineEdit()
         form.addRow("Case id:", self.caseId)
         self.schema = qt.QComboBox()
-        self.schema.addItem("Consensus 15 (labels 0..15)", "shoulder_task05_consensus_15")
+        self.schema.addItem("Master 20 (labels 0..20)", "shoulder_master_v1")
+        self.schema.addItem("Legacy consensus 15 (labels 0..15)", "shoulder_task05_consensus_15")
         self.schema.addItem("Bones v3.1 (labels 0..5)", "shoulder_bones5_v3_1")
         form.addRow("Schema:", self.schema)
         self.applyCheck = qt.QCheckBox("Write for real (otherwise dry-run)")
@@ -88,7 +89,7 @@ class MONAILabelExchangeWidget(ScriptedLoadableModuleWidget):
         self.layout.addStretch(1)
 
     def _schema(self):
-        return self.schema.currentData or "shoulder_task05_consensus_15"
+        return self.schema.currentData or "shoulder_master_v1"
 
     def validate(self):
         try:
@@ -129,7 +130,7 @@ class MONAILabelExchangeWidget(ScriptedLoadableModuleWidget):
 
 
 class MONAILabelExchangeLogic(ScriptedLoadableModuleLogic):
-    def validate(self, image, mask, schema_id="shoulder_task05_consensus_15"):
+    def validate(self, image, mask, schema_id="shoulder_master_v1"):
         return validate_pair(Path(image), Path(mask), schema_id=schema_id)
 
 

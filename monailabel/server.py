@@ -10,7 +10,7 @@ has the models and accepted licences. Without that flag the server answers
 info and refuses inference, so a client can be tested without a GPU.
 
 This process is not a full MONAI Label install. See README.md to attach the
-Task05 schema to an official MONAI Label radiology app.
+shoulder_master_v1 schema to an official MONAI Label radiology app.
 """
 from __future__ import annotations
 
@@ -55,8 +55,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = {
                 "status": "ok",
                 "tool": TOOL_VERSION,
-                "schema": "shoulder_task05_consensus_15",
-                "labels": 15,
+                "schema": "shoulder_master_v1",
+                "labels": 20,
                 "execute": os.environ.get("SHOULDERSEG_REMOTE_EXECUTE", "") == "1",
                 "expert_verified": False,
                 "note": "AI pre-label service. Expert review is required.",

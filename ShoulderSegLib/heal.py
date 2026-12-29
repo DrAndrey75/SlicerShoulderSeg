@@ -55,11 +55,18 @@ def remove_islands(mask, spacing, frac=0.005, min_vox=30, far_mm=5.0):
 
 def heal_labels(labels: np.ndarray, spacing, closing_mm: float = 2.0) -> tuple[np.ndarray, dict[str, Any]]:
     original = np.asarray(labels)
-    out = original.copy()
+    saved_fragments = None
+    if original.size and int(original.max()) > 15:
+        from .schema_convert import collapse_for_bone_edit
+
+        original_work, saved_fragments = collapse_for_bone_edit(original)
+    else:
+        original_work = original
+    out = original_work.copy()
     spacing = tuple(float(x) for x in spacing[:3])
     slice_axis = int(np.argmax(spacing))
     report: dict[str, Any] = {"spacing": spacing, "slice_axis": slice_axis}
-    contact_before = {f"{i}-{j}": _contact(original, i, j) for i, j in ((1, 2), (1, 3), (2, 3))}
+    contact_before = {f"{i}-{j}": _contact(original_work, i, j) for i, j in ((1, 2), (1, 3), (2, 3))}
 
     # 1) scapula closing, only into background and outside the guard zone
     bone = 2
@@ -113,6 +120,10 @@ def heal_labels(labels: np.ndarray, spacing, closing_mm: float = 2.0) -> tuple[n
     report["contact_before"] = contact_before
     report["contact_after"] = contact_after
     report["joint_bridge_ok"] = all(contact_after[k] <= contact_before[k] for k in contact_before)
-    report["muscle_vox_relabelled_as_bone"] = int(((original >= 4) & (out != original)).sum())
+    report["muscle_vox_relabelled_as_bone"] = int(((original_work >= 4) & (original_work <= 15) & (out != original_work)).sum())
+    if saved_fragments is not None:
+        from .schema_convert import restore_fragments
+
+        out = restore_fragments(out, saved_fragments)
     report["changed_voxels"] = int((out != original).sum())
     return out, report

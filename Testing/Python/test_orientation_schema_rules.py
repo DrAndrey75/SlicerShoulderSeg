@@ -54,9 +54,16 @@ def test_schema_files_and_aliases():
     merged = load_schema("shoulder_atlas_task05_merged")
     mapped = label_map(merged)
     assert mapped["bone_humerus"] == 1
+    master = load_schema("shoulder_master_v1")
+    assert master["labels"] == merged["labels"]
+    assert master["colors"] == merged["colors"]
+    assert master["labels"]["lateral_clavicle_20mm"] == 18
+    assert master["labels"]["coracoid"] == 20
+    assert load_schema()["schema_id"] == "shoulder_master_v1"
     bones = load_schema("shoulder_bones5_v3_1")
     assert set(bones["labels"]) >= {"acromion", "coracoid", "glenoid"}
     assert allowed_values(consensus) == set(range(16))
+    assert allowed_values(master) == set(range(21))
 
 
 def test_native_maps_cover_consensus_muscles():
@@ -110,10 +117,17 @@ def test_exchange_rejects_bad_label_and_shape(tmp_path):
     image_path, label_path = save_phantom(tmp_path)
     ok = validate_pair(image_path, label_path)
     assert ok["ok"]
+    assert ok["schema_id"] == "shoulder_master_v1"
     image = nib.load(str(image_path))
     labels = nib.load(str(label_path))
     data = np.asarray(labels.dataobj).copy()
     data[1, 1, 1] = 16
+    fragment = tmp_path / "fragment.nii.gz"
+    nib.save(nib.Nifti1Image(data, labels.affine), str(fragment))
+    assert validate_pair(image_path, fragment)["ok"]
+    legacy = validate_pair(image_path, fragment, schema_id="shoulder_task05_consensus_15")
+    assert not legacy["ok"]
+    data[1, 1, 1] = 21
     bad = tmp_path / "bad_label.nii.gz"
     nib.save(nib.Nifti1Image(data, labels.affine), str(bad))
     rejected = validate_pair(image_path, bad)

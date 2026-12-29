@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Batch consensus pre-labelling of shoulder MRI (Task05, 15 labels).
+"""Batch consensus pre-labelling of shoulder MRI.
+
+Voting uses whole bones on the legacy Task05 15-label map. The written
+consensus.nii.gz uses the primary schema shoulder_master_v1 (labels 0..20).
+Fragments 16-20 are carved only when a cutoff is resolved. Unresolved
+fragments stay empty.
 
 AI pre-label only. Every mask requires expert review. expert_verified is always false.
 
@@ -27,14 +32,16 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from ShoulderSegLib.bone_split import load_planes, split_to_master  # noqa: E402
 from ShoulderSegLib.consensus_rules import prepare_voter_maps, vote_consensus  # noqa: E402
+from ShoulderSegLib.datastore import datastore_conflict  # noqa: E402
 from ShoulderSegLib.discover import LOCALIZER_RE, discover  # noqa: E402
 from ShoulderSegLib.geometry_io import is_axial_for_musclemap, plane_token, save_label, to_grid  # noqa: E402
+from ShoulderSegLib.heal import heal_labels  # noqa: E402
 from ShoulderSegLib.labelmaps import SOURCE_LABELS  # noqa: E402
 from ShoulderSegLib.models import DEFAULT_MODELS, MODELS  # noqa: E402
 from ShoulderSegLib.orientation import from_las_to_reference, to_las_image  # noqa: E402
-from ShoulderSegLib.paths import schema_dir  # noqa: E402
-from ShoulderSegLib.schemas import consensus_label_map  # noqa: E402
+from ShoulderSegLib.schemas import MASTER_LABELS, consensus_label_map  # noqa: E402
 from ShoulderSegLib.settings import get_settings  # noqa: E402
 from ShoulderSegLib.version import TOOL_VERSION  # noqa: E402
 
@@ -290,7 +297,8 @@ def process_case(case_info, out_root, models, args, labels, settings) -> dict:
         "started": dt.datetime.now().isoformat(timespec="seconds"),
         "input": {k: v for k, v in case_info.items() if k != "series_id"},
         "models_requested": models,
-        "schema": {"id": "shoulder_task05_consensus_15", "labels": labels},
+        "schema": {"id": "shoulder_master_v1", "labels": {k: v for k, v in MASTER_LABELS.items() if k != "background"}},
+        "voting_schema": {"id": "shoulder_task05_consensus_15", "labels": labels},
         "models": {},
         "timings_s": {},
         "tool": TOOL_VERSION,
@@ -378,8 +386,19 @@ def process_case(case_info, out_root, models, args, labels, settings) -> dict:
         if not maps:
             raise RuntimeError("no voting model produced a result")
         voted = vote_consensus(maps, labels, drop_single_source=args.drop_single_source, unagreed=args.unagreed)
-        save_label(ref_lab, voted["winner"], case_dir / "consensus.nii.gz", "task05 consensus ai_prelabel (NOT expert-verified)")
+        save_label(
+            ref_lab,
+            voted["winner"],
+            case_dir / "consensus_task05_15.nii.gz",
+            "legacy task05 consensus ai_prelabel (NOT expert-verified)",
+        )
         save_label(ref_lab, voted["single_source"], case_dir / "consensus_single_source.nii.gz", "task05 consensus single-source voxels")
+        spacing = tuple(float(x) for x in ref_lab.header.get_zooms()[:3])
+        healed, heal_report = heal_labels(voted["winner"], spacing)
+        planes = load_planes(args.planes.expanduser() if args.planes else None)
+        master, split_report = split_to_master(healed, ref_lab.affine, planes)
+        save_label(ref_lab, master, case_dir / "consensus.nii.gz", "shoulder_master_v1 ai_prelabel (NOT expert-verified)")
+        (case_dir / "split_report.json").write_text(json.dumps(split_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         prov["consensus"] = {
             "rule": "task05_build_consensus_v2",
             "unagreed": args.unagreed,
@@ -389,19 +408,34 @@ def process_case(case_info, out_root, models, args, labels, settings) -> dict:
             "single_source_structures": voted["single_source_structures"],
             "structures": voted["structures"],
         }
-        data = voted["winner"]
-        prov["label_voxels"] = {name: int((data == value).sum()) for name, value in labels.items()}
+        prov["parent_heal"] = heal_report
+        prov["split"] = {
+            "unresolved": split_report.get("unresolved"),
+            "local_seeds_applied": False,
+            "acromion_standard": "A_spine_transition",
+            "fragments": {
+                name: {"status": item.get("status"), "reason": item.get("reason"), "voxels": item.get("voxels")}
+                for name, item in split_report.get("fragments", {}).items()
+            },
+        }
+        data = master
+        master_names = {name: value for name, value in MASTER_LABELS.items() if name != "background"}
+        prov["label_voxels"] = {name: int((data == value).sum()) for name, value in master_names.items()}
         prov["nonzero_voxels"] = int(np.count_nonzero(data))
         prov["labels_present"] = [name for name, count in prov["label_voxels"].items() if count > 0]
         if "segmentanybone" in raws:
             sab = nib.load(str(mapped_dir / "segmentanybone_bone_mask.nii.gz")).get_fdata() > 0
-            bones = np.isin(data, [labels["bone_humerus"], labels["bone_scapula"], labels["bone_clavicle"]])
+            bones = np.isin(data, [1, 2, 3, 16, 17, 18, 19, 20])
             denom = bones.sum() + sab.sum()
             prov["segmentanybone_check"] = {
                 "dice_vs_consensus_bones": round(float(2 * (bones & sab).sum() / denom), 4) if denom else None
             }
         prov["status"] = "ok"
-        log(f"  consensus: {prov['nonzero_voxels']} voxels, {len(prov['labels_present'])}/15 labels")
+        unresolved = split_report.get("unresolved") or []
+        log(
+            f"  consensus: {prov['nonzero_voxels']} voxels, {len(prov['labels_present'])}/20 labels"
+            + (f"; unresolved cutoffs: {', '.join(unresolved)}" if unresolved else "")
+        )
     except Cancelled:
         prov["status"] = "cancelled"
         log("  stopped by user; resume will recompute this series")
@@ -479,6 +513,7 @@ def main() -> int:
     parser.add_argument("--unagreed", choices=["none", "flag"], default="none")
     parser.add_argument("--drop-single-source", action="store_true")
     parser.add_argument("--vote-only", action="store_true", help="skip model inference; vote existing work/raw outputs")
+    parser.add_argument("--planes", type=Path, default=None, help="JSON or YAML cut planes; unresolved planes are not invented")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
@@ -496,6 +531,13 @@ def main() -> int:
         return 2
     if out == inp or inp in out.parents:
         emit("ERROR: output folder must not sit inside the input folder")
+        return 2
+    blocked = datastore_conflict(out)
+    if blocked:
+        emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked}")
+        return 2
+    if args.planes is not None and not args.planes.expanduser().is_file():
+        emit(f"ERROR: planes file not found: {args.planes}")
         return 2
     labels = consensus_label_map()
     emit(f"{TOOL_VERSION}\nInput: {inp}\nOutput: {out}\nModels: {', '.join(models)}\nGPU: {args.gpu}")

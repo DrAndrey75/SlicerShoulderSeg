@@ -45,4 +45,8 @@ nnInteractive
 MONAI Label is Apache-2.0. https://github.com/Project-MONAI/MONAILabel
 nnU-Net is Apache-2.0. https://github.com/MIC-DKFZ/nnUNet
 
-Protocol v3.1 text is included so the labelling rules are not lost. Literature cited by the protocol remains under the publishers' terms. Figures from those sources are not included.
+## Protocol v3.1
+
+The protocol v3.1 text in Resources/Protocol is published in this repository under the Apache License, Version 2.0. The co-authors of that protocol consented to this publication. Attribution: the shoulder MRI project authors, protocol v3.1.
+
+Literature cited by the protocol remains under the publishers' terms. Figures from published papers, W-Radiology, and Radiopaedia are not included.

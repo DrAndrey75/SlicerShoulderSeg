@@ -15,7 +15,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 CODES = {"SS": 4, "IS": 5, "SC": 6, "TM": 14, "DE": 7, "TJ": 13, "CB": 10, "TR": 15}
-PRESERVE = [1, 2, 3, 8, 9, 11, 12]
+PRESERVE = [1, 2, 3, 8, 9, 11, 12, 16, 17, 18, 19, 20]
 MIN_VOX = 20
 ISLAND_FRAC = 0.01
 FAR_MM = 10.0

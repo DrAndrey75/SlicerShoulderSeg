@@ -1,0 +1,264 @@
+"""Carve protocol fragments out of whole-bone consensus labels.
+
+The local no-API stage-4 path (shoulder_frame + shoulder_split) builds anatomical
+hints. Those radius seeds are not protocol v3.1 boundaries, so they are recorded
+and not written into the mask.
+
+A fragment is carved only when its cutoff is resolved:
+  H, G, A, C — a planes file with point_mm, normal, and status draft or approved.
+  A accepts only variant A_spine_transition.
+  C accepts only the working variant C_two_point_axis.
+  Label 18 follows the master schema M_20mm: lateral 20 mm from the acromial end,
+  and only when that end and the clavicle axis can be identified. A resolved M
+  plane in the planes file is used instead.
+
+Unresolved fragments stay empty. The parent bone stays on the rest label.
+G, A, and C must not overlap. Overlapping voxels stay on the scapula rest label
+and the conflict is reported. No fragment is invented to hide the conflict.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .cutoffs import CutPlane, cut_mask, plane_at_distance_along_axis, plane_from_dict
+from .schema_convert import task05_to_master_rest
+
+FRAGMENT_OF_PLANE = {
+    "H": (16, 1, "humeral_head_to_surgical_neck"),
+    "G": (17, 2, "glenoid"),
+    "A": (19, 2, "acromion"),
+    "C": (20, 2, "coracoid"),
+}
+PRIMARY_VARIANT = {
+    "H": "H_surgical_neck",
+    "G": "G_neck_transition",
+    "A": "A_spine_transition",
+    "C": "C_two_point_axis",
+    "M": "M_20mm",
+}
+SCAPULA_PLANES = ("G", "C", "A")
+
+
+def load_planes(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {}
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() in {".yaml", ".yml"}:
+        import yaml
+
+        data = yaml.safe_load(text) or {}
+    else:
+        data = json.loads(text)
+    if isinstance(data, dict) and "cut_planes" in data:
+        data = data["cut_planes"]
+    return data if isinstance(data, dict) else {}
+
+
+def _resolve_plane(name: str, spec: dict[str, Any] | None) -> tuple[CutPlane | None, str]:
+    if not spec:
+        return None, "cutoff_unresolved"
+    variant = spec.get("variant") or PRIMARY_VARIANT[name]
+    if variant != PRIMARY_VARIANT[name]:
+        return None, f"plane {name} variant {variant} is not {PRIMARY_VARIANT[name]}"
+    try:
+        plane = plane_from_dict(name, spec)
+    except ValueError as exc:
+        return None, str(exc)
+    if plane.status not in ("draft", "approved"):
+        return None, f"plane {name} status {plane.status} is not draft or approved"
+    return plane, "resolved"
+
+
+def local_geometry_hints(task05_labels: np.ndarray, affine: np.ndarray) -> dict[str, Any]:
+    """Run the local stage-4 frame and radius seeds. Seeds are not applied."""
+    report: dict[str, Any] = {
+        "applied": False,
+        "role": "local_prepare_hints",
+        "note": (
+            "Radius seeds from the local no-API stage-4 path are hints only. "
+            "They are not protocol v3.1 boundaries and are not written into the mask."
+        ),
+    }
+    bones = np.zeros(np.asarray(task05_labels).shape, np.uint8)
+    src = np.asarray(task05_labels)
+    bones[src == 1] = 1
+    bones[src == 2] = 2
+    bones[src == 3] = 3
+    affine = np.asarray(affine, float)
+    zooms = tuple(float(x) for x in np.linalg.norm(affine[:3, :3], axis=0))
+    try:
+        from .stage4.shoulder_frame import build_frame
+        from .stage4.shoulder_split import split_parents
+
+        frame = build_frame(bones, affine, zooms)
+        _hint_labels, split_rep = split_parents(bones, frame)
+    except Exception as exc:
+        report["status"] = "hints_unavailable"
+        report["error"] = f"{type(exc).__name__}: {exc}"
+        return report
+    report["status"] = "hints_only"
+    report["frame"] = frame.report()
+    report["seed_planes"] = split_rep.get("planes")
+    report["flags"] = split_rep.get("flags")
+    report["head_radius_mm"] = split_rep.get("head_radius_mm")
+    return report
+
+
+def _acromial_end_and_axis(clavicle: np.ndarray, scapula: np.ndarray, affine: np.ndarray):
+    """Return (tip_mm, axis_toward_medial, length_mm) or None if the end is ambiguous."""
+    idx = np.argwhere(clavicle)
+    if len(idx) < 20 or not scapula.any():
+        return None
+    phys = idx @ affine[:3, :3].T + affine[:3, 3]
+    scap_phys = np.argwhere(scapula) @ affine[:3, :3].T + affine[:3, 3]
+    scap_c = scap_phys.mean(axis=0)
+    center = phys.mean(axis=0)
+    _, _, vt = np.linalg.svd(phys - center, full_matrices=False)
+    axis = vt[0]
+    proj = (phys - center) @ axis
+    end_a = phys[proj <= np.quantile(proj, 0.05)].mean(axis=0)
+    end_b = phys[proj >= np.quantile(proj, 0.95)].mean(axis=0)
+    dist_a = float(np.linalg.norm(end_a - scap_c))
+    dist_b = float(np.linalg.norm(end_b - scap_c))
+    if abs(dist_a - dist_b) < 5.0:
+        return None
+    tip = end_a if dist_a < dist_b else end_b
+    other = end_b if dist_a < dist_b else end_a
+    medial = other - tip
+    length = float(np.linalg.norm(medial))
+    if length < 20.0:
+        return None
+    return tip, medial / length, length
+
+
+def _carve_m20(clavicle: np.ndarray, scapula: np.ndarray, affine: np.ndarray):
+    identified = _acromial_end_and_axis(clavicle, scapula, affine)
+    if identified is None:
+        return None, "acromial end or clavicle axis could not be identified; fragment left empty"
+    tip, axis, length = identified
+    plane = plane_at_distance_along_axis("M", tip, axis, 20.0, status="draft")
+    lateral = cut_mask(clavicle, affine, plane)
+    if lateral.sum() > 0.6 * max(int(clavicle.sum()), 1):
+        lateral = clavicle & ~lateral
+    if not lateral.any() or lateral.sum() == clavicle.sum():
+        return None, "M_20mm plane did not separate a lateral clavicle fragment; fragment left empty"
+    return (lateral, plane, length), "carved"
+
+
+def split_to_master(
+    task05_labels: np.ndarray,
+    affine: np.ndarray,
+    planes: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Return a master-schema label map and a split report."""
+    whole = np.asarray(task05_labels)
+    out = task05_to_master_rest(whole)
+    affine = np.asarray(affine, float)
+    planes = planes or {}
+    hints = local_geometry_hints(whole, affine)
+    report: dict[str, Any] = {
+        "schema": "shoulder_master_v1",
+        "acromion_standard": "A_spine_transition",
+        "label_18_definition": "lateral_clavicle_20mm",
+        "protocol_primary_M": "M_morph",
+        "local_seeds_applied": False,
+        "local_hints": hints,
+        "note": (
+            "Local stage-4 radius seeds are hints only and are not written. "
+            "Unresolved fragments stay empty. Label 18 uses master-schema M_20mm "
+            "when the acromial end and axis resolve; protocol primary M remains M_morph."
+        ),
+        "fragments": {},
+    }
+
+    kept_masks: dict[str, np.ndarray] = {}
+    for name in ("H",) + SCAPULA_PLANES:
+        frag, rest, frag_name = FRAGMENT_OF_PLANE[name]
+        parent = out == rest
+        plane, reason = _resolve_plane(name, planes.get(name))
+        entry = {
+            "label": frag,
+            "name": frag_name,
+            "status": "cutoff_unresolved",
+            "reason": reason,
+            "voxels": 0,
+            "variant": PRIMARY_VARIANT[name],
+        }
+        if plane is None or not parent.any():
+            if plane is not None and not parent.any():
+                entry["reason"] = "parent bone absent"
+            report["fragments"][name] = entry
+            continue
+        kept_masks[name] = cut_mask(parent, affine, plane)
+        entry.update({"status": plane.status, "reason": "carved", "plane_status": plane.status})
+        report["fragments"][name] = entry
+
+    # Scapula fragments: overlap stays on the rest label.
+    scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
+    conflict = np.zeros(out.shape, bool)
+    for i, left in enumerate(scap_names):
+        for right in scap_names[i + 1 :]:
+            conflict |= kept_masks[left] & kept_masks[right]
+    if conflict.any():
+        report["scapula_fragment_conflict_voxels"] = int(conflict.sum())
+        for name in scap_names:
+            kept_masks[name] = kept_masks[name] & ~conflict
+            report["fragments"][name]["conflict"] = (
+                "G/A/C overlap; overlapping voxels left on scapula_rest; no priority was invented"
+            )
+
+    for name, mask in kept_masks.items():
+        frag = FRAGMENT_OF_PLANE[name][0]
+        out[mask] = frag
+        report["fragments"][name]["voxels"] = int(mask.sum())
+        if not mask.any():
+            report["fragments"][name]["reason"] = "cutoff_unresolved"
+            report["fragments"][name]["status"] = "cutoff_unresolved"
+
+    m_entry = {
+        "label": 18,
+        "name": "lateral_clavicle_20mm",
+        "status": "cutoff_unresolved",
+        "voxels": 0,
+        "variant": "M_20mm",
+    }
+    clav = out == 3
+    scap = np.isin(out, (2, 17, 19, 20))
+    supplied = planes.get("M")
+    if supplied:
+        plane, reason = _resolve_plane("M", supplied)
+        if plane is None or not clav.any():
+            m_entry["reason"] = reason if plane is None else "parent bone absent"
+        else:
+            lateral = cut_mask(clav, affine, plane)
+            out[lateral] = 18
+            m_entry.update({"status": plane.status, "reason": "carved", "voxels": int(lateral.sum())})
+    elif not clav.any():
+        m_entry["reason"] = "parent bone absent"
+    else:
+        carved, reason = _carve_m20(clav, scap, affine)
+        if carved is None:
+            m_entry["reason"] = reason
+        else:
+            lateral, plane, length = carved
+            out[lateral] = 18
+            m_entry.update(
+                {
+                    "status": "draft",
+                    "reason": "carved",
+                    "voxels": int(lateral.sum()),
+                    "clavicle_length_mm": round(length, 1),
+                    "point_mm": [round(float(x), 2) for x in plane.point_mm],
+                    "normal": [round(float(x), 4) for x in plane.normal],
+                }
+            )
+    report["fragments"]["M"] = m_entry
+    report["unresolved"] = [
+        name for name, item in report["fragments"].items() if item.get("reason") != "carved"
+    ]
+    return out.astype(np.uint8), report

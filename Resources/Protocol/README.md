@@ -1,6 +1,6 @@
 # Protocol v3.1 in this extension
 
-This folder is the text of the shoulder bone protocol used by the project. It is research labelling guidance. An expert reviews every result.
+This folder is the text of the shoulder bone protocol used by the project. The co-authors agreed to publish this text under Apache-2.0. It is research labelling guidance. An expert reviews every result.
 
 Included:
 

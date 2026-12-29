@@ -36,7 +36,11 @@ Voting follows `task05_build_consensus_v2`:
 - Conflicts keep the highest vote fraction. Ties use anatomical priority, bones first.
 - Humerus and clavicle keep the largest component. The four cuff and deltoid muscles keep components of at least 10% of the largest. Islands below 1% are removed. The scapula is not reduced to one component.
 
-The consensus schema has 15 labels: humerus, scapula, clavicle, and 12 muscles. A later 20-label file is also shipped; see `monailabel/README.md`.
+The written consensus uses `shoulder_master_v1`, labels 0..20. Voting still runs on whole bones. Labels 1–3 are the bone remainder after fragments 16–20 are carved out. The legacy 15-label Task05 map is saved as `consensus_task05_15.nii.gz`, and converters exist both ways. See `monailabel/README.md`.
+
+Protocol v3.1 text is included under Apache-2.0 with the co-authors' consent. See [NOTICE](NOTICE). Figures from papers, W-Radiology, and Radiopaedia are not included.
+
+A no-build archive and the server test steps are described in [TESTING_ON_SERVER.md](TESTING_ON_SERVER.md).
 
 ## Requirements
 
@@ -83,9 +87,9 @@ Settings precedence: explicit overrides, then environment variables `SHOULDERSEG
 
 ## Protocol rules
 
-Protocol v3.1 is in `Resources/Protocol`. The Word files and published figures are not in this repository. Citations and links are in `Resources/Protocol/REFERENCES.md`. Diagrams drawn for this repository are in `Resources/Protocol/diagrams.md`.
+Protocol v3.1 is in `Resources/Protocol`. The co-authors agreed to publish that text under Apache-2.0. The Word files and published figures are not in this repository. Citations and links are in `Resources/Protocol/REFERENCES.md`. Diagrams drawn for this repository are in `Resources/Protocol/diagrams.md`.
 
-Cutoff planes H, G, A, C, and M are applied only when coordinates exist. An unresolved plane is not invented. The standard for the acromion is `A_spine_transition`.
+The local no-API stage-4 path records geometry hints. Radius seeds from that path are not written as fragments. Cutoff planes H, G, A, and C are applied only when a planes file gives coordinates with status draft or approved. An unresolved plane is not invented, and that fragment stays empty. The standard for the acromion is `A_spine_transition`. Label 18 is `lateral_clavicle_20mm` (master-schema `M_20mm`) when the acromial end and the clavicle axis can be identified. Protocol primary M remains `M_morph` and is not invented.
 
 ## Tests
 

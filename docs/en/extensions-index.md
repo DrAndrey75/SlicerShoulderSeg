@@ -19,7 +19,7 @@ Still required before submission:
 4. Choose the maintainer name and contact that the Extensions Index entry will show.
 5. Build the extension against Slicer 5.12 and confirm the packaged module load, not only the source-tree import.
 6. Add the `.s4ext` file in a fork of the Extensions Index, pointing at the public repository and a release revision.
-7. Confirm with the author that protocol text may be published under Apache-2.0.
+7. Protocol v3.1 text is published under Apache-2.0 with co-author consent. Figures from papers, W-Radiology, and Radiopaedia stay excluded.
 8. Confirm the ARM Lab dataset folder name that users actually install (`Dataset795` versus the public `model3` archive).
 9. Run one real series on a machine that holds the accepted model weights. This repository's tests do not run the neural networks.
 10. Decide whether non-commercial model licences are acceptable for the intended users. The extension can be Apache-2.0 while those weights stay non-commercial, but the README must keep that warning.

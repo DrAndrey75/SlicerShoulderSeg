@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SCHEMA = "shoulder_task05_consensus_15"
+DEFAULT_SCHEMA = "shoulder_master_v1"
 
 
 def schema_root() -> Path:

@@ -2,8 +2,9 @@
 
 ## Works without model weights
 
-- Label schemas and `SOURCE_LABELS` mapping
-- Task05 voting and post-processing
+- Label schemas, including primary `shoulder_master_v1` and legacy Task05 converters
+- Task05 voting on whole bones and post-processing
+- Split of voted whole bones into master labels 1–3 and 16–20 when a cutoff is resolved
 - LAS reorientation and mapping back to the original grid
 - Discovery of NIfTI series, skipping mask folders and mask-like names
 - Rule and geometry checks on a NIfTI mask, with a text and JSON report
@@ -25,6 +26,6 @@
 
 ## Not included
 
-- Automatic stage-4 split of whole bones into the five protocol regions
+- Invented cutoff planes. Unresolved fragments stay empty and are reported.
 - Cloud LLM calls. The option stays off, and no API client is bundled
 - Published figures, Word protocol files, and patient data

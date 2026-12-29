@@ -107,9 +107,14 @@ def test_vote_only_cli(tmp_path):
     assert data.shape == lab.shape
     assert np.allclose(consensus.affine, labels.affine, atol=1e-4)
     assert (data == 1).any()
+    assert int(data.max()) <= 20
+    assert (out / "phantom_Ax" / "consensus_task05_15.nii.gz").is_file()
+    split = json.loads((out / "phantom_Ax" / "split_report.json").read_text(encoding="utf-8"))
+    assert split["local_seeds_applied"] is False
     prov = json.loads((out / "phantom_Ax" / "provenance.json").read_text(encoding="utf-8"))
     assert prov["expert_verified"] is False
     assert prov["status"] == "ok"
+    assert prov["schema"]["id"] == "shoulder_master_v1"
     labels_map = consensus_label_map()
     assert labels_map["bone_humerus"] == 1
 

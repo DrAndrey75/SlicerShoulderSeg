@@ -15,12 +15,25 @@ from .schemas import (
     BONES5_LABELS,
     CONSENSUS_LABELS,
     FRAGMENT_PARENT,
+    MASTER_LABELS,
     WHOLE_BONE_UNIONS,
     allowed_values,
     load_schema,
 )
 
+SCHEMA_ALIASES = {
+    "consensus15": "consensus15",
+    "shoulder_task05_consensus_15": "consensus15",
+    "bones5": "bones5",
+    "shoulder_bones5_v3_1": "bones5",
+    "merged20": "merged20",
+    "master20": "merged20",
+    "shoulder_master_v1": "merged20",
+    "shoulder_atlas_task05_merged": "merged20",
+}
+
 S26 = np.ones((3, 3, 3), bool)
+MASTER_LABELS_BY_ID = {value: name for name, value in MASTER_LABELS.items()}
 
 
 def _components(mask: np.ndarray) -> int:
@@ -38,13 +51,34 @@ def _centroid(mask: np.ndarray) -> np.ndarray | None:
 
 def detect_schema(values: set[int]) -> str:
     nonzero = {v for v in values if v}
-    if nonzero and nonzero <= set(BONES5_LABELS.values()):
+    if nonzero and nonzero <= set(BONES5_LABELS.values()) and max(nonzero) <= 5:
         return "bones5"
     if nonzero and max(nonzero) <= 15:
         return "consensus15"
     if nonzero and max(nonzero) <= 20:
         return "merged20"
     return "unknown"
+
+
+def schema_from_sidecar(label_path: Path) -> str | None:
+    """A master mask with empty fragments looks like the legacy 15-label map.
+
+    Provenance or a split report next to the mask names the schema that was written.
+    """
+    folder = Path(label_path).parent
+    for name in ("provenance.json", "split_report.json"):
+        path = folder / name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        schema = data.get("schema")
+        schema_id = schema.get("id") if isinstance(schema, dict) else schema
+        if schema_id in SCHEMA_ALIASES:
+            return SCHEMA_ALIASES[schema_id]
+    return None
 
 
 def check_segmentation(
@@ -57,7 +91,10 @@ def check_segmentation(
     if labels.ndim > 3:
         labels = labels[..., 0]
     present = set(int(v) for v in np.unique(labels))
-    schema_kind = schema_id or detect_schema(present)
+    if schema_id:
+        schema_kind = SCHEMA_ALIASES.get(schema_id, schema_id)
+    else:
+        schema_kind = schema_from_sidecar(label_path) or detect_schema(present)
     findings: list[dict[str, Any]] = []
 
     def add(rule: str, severity: str, message: str, **extra):
@@ -96,7 +133,7 @@ def check_segmentation(
         allowed = set(BONES5_LABELS.values())
         schema = load_schema("shoulder_bones5_v3_1")
     elif schema_kind == "merged20":
-        schema = load_schema("shoulder_atlas_task05_merged")
+        schema = load_schema("shoulder_master_v1")
         allowed = allowed_values(schema)
     else:
         allowed = present
@@ -155,6 +192,20 @@ def check_segmentation(
                 add("fragment_outside_parent", "FAIL", f"label {fragment} has {outside} voxels outside its parent bone")
             else:
                 add("fragment_inside_parent", "PASS", f"label {fragment} lies inside its parent bone union")
+        missing = [MASTER_LABELS_BY_ID[frag] for frag in FRAGMENT_PARENT if not (labels == frag).any()]
+        if missing:
+            add(
+                "cutoff_planes",
+                "WARN",
+                "unresolved or empty fragments stay empty and are not invented: " + ", ".join(missing),
+            )
+        else:
+            add("cutoff_planes", "PASS", "fragments 16-20 are present; expert review of the cutoffs is still required")
+        remapped = labels.copy()
+        remapped[labels == 16] = 1
+        remapped[labels == 19] = 4
+        remapped[labels == 20] = 5
+        _check_acromion_coracoid(remapped, findings)
 
     if schema_kind == "bones5":
         masks = {name: labels == class_id for name, class_id in CLASS_IDS.items()}
