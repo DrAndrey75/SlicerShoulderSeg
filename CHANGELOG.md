@@ -2,6 +2,17 @@
 
 All notable changes to SlicerShoulderSeg are recorded here. The format follows Keep a Changelog. Versions follow the extension version in `ShoulderSegLib/version.py`.
 
+## 0.3.0 — 2026-12-29
+
+### Added
+
+- Optional study-level cross-series harmonisation after per-series consensus.
+- One-step installer `install_shoulderseg.py`.
+- Subject Hierarchy actions for consensus and protocol checks.
+- Annotator guide button in Shoulder Protocol.
+- Optional LLM-assisted refinement with whitelist edits. Off by default.
+- Citation metadata for the Zenodo concept DOI `10.5281/zenodo.25764469`.
+
 ## 0.2.2 — 2026-12-29
 
 Metadata: removed affiliation; added Zenodo metadata.

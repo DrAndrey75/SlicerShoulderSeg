@@ -36,7 +36,12 @@ Highest first:
 | GPU index | `SHOULDERSEG_GPU` | `0`; `-1` means CPU |
 | Use Slicer Python | `SHOULDERSEG_USE_SLICER_PYTHON` | false |
 | LLM enabled | `SHOULDERSEG_LLM_ENABLED` | false |
-| LLM API key | `SHOULDERSEG_LLM_API_KEY` | empty |
+| LLM API key | `SHOULDERSEG_LLM_API_KEY` | empty; optional for a local URL |
+| LLM base URL | `SHOULDERSEG_LLM_BASE_URL` | `http://127.0.0.1:11434/v1` |
+| LLM model | `SHOULDERSEG_LLM_MODEL` | `qwen2.5:7b` |
+| LLM prompt limit | `SHOULDERSEG_LLM_MAX_CHARS` | `24000` |
+| Send mask slices | `SHOULDERSEG_LLM_SEND_SLICES` | false |
+| Slice consent | `SHOULDERSEG_LLM_SLICE_CONSENT` | false |
 | Protected root | `SHOULDERSEG_PROTECTED_ROOT` | empty; the CLI also accepts `--protected-root` |
 
 ## User data directory

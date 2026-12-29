@@ -3,11 +3,19 @@ message: If you use SlicerShoulderSeg, please cite it as below.
 title: SlicerShoulderSeg
 abstract: 3D Slicer extension for consensus AI pre-labelling of shoulder MRI bones and muscles, protocol v3.1 checks, and MONAI Label mask exchange. Outputs are AI pre-labels and require expert review.
 type: software
-version: 0.2.2
+version: 0.3.0
 date-released: 2026-12-29
 license: Apache-2.0
 repository-code: https://github.com/DrAndrey75/SlicerShoulderSeg
 url: https://github.com/DrAndrey75/SlicerShoulderSeg
+doi: 10.5281/zenodo.25764469
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25764469
+    description: Concept DOI for all versions
+  - type: doi
+    value: 10.5281/zenodo.25764470
+    description: Version DOI for 0.2.2
 authors:
   - family-names: Zhilyakov
     given-names: Andrey

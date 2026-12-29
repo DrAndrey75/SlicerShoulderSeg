@@ -67,6 +67,7 @@ def _resolve_plane(name: str, spec: dict[str, Any] | None) -> tuple[CutPlane | N
         return None, f"plane {name} variant {variant} is not {PRIMARY_VARIANT[name]}"
     try:
         plane = plane_from_dict(name, spec)
+        plane.unit()
     except ValueError as exc:
         return None, str(exc)
     if plane.status not in ("draft", "approved"):

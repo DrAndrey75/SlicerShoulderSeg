@@ -1,9 +1,12 @@
 """Find NIfTI files and DICOM series. Mask folders and label maps are ignored.
 
 DICOM case names never include PatientName.
+Study grouping uses a manifest for NIfTI and StudyInstanceUID plus laterality for DICOM.
 """
 from __future__ import annotations
 
+import csv
+import json
 import re
 from pathlib import Path
 
@@ -117,6 +120,7 @@ def discover(root: Path) -> list[dict]:
                     case = f"{base}_{n}"
                     n += 1
                 seen.add(case)
+                meta = _dicom_study_meta(files[0])
                 cases.append(
                     {
                         "case": case,
@@ -124,6 +128,7 @@ def discover(root: Path) -> list[dict]:
                         "path": str(directory),
                         "series_id": series_id,
                         "n_files": len(files),
+                        **meta,
                     }
                 )
 
@@ -135,3 +140,113 @@ def discover(root: Path) -> list[dict]:
         else:
             names.setdefault(case["case"], 1)
     return cases
+
+
+def normalize_side(value: str | None) -> str:
+    text = (value or "").strip().lower()
+    if text in {"l", "left"}:
+        return "left"
+    if text in {"r", "right"}:
+        return "right"
+    return "unknown"
+
+
+def _dicom_study_meta(path: str) -> dict:
+    meta = {"study_id": "", "side": "unknown", "frame_of_reference_uid": ""}
+    try:
+        import SimpleITK as sitk
+
+        reader = sitk.ImageFileReader()
+        reader.SetFileName(path)
+        reader.ReadImageInformation()
+        if reader.HasMetaDataKey("0020|000d"):
+            meta["study_id"] = reader.GetMetaData("0020|000d").strip()
+        side = ""
+        for tag in ("0020|0060", "0020|0062"):
+            if reader.HasMetaDataKey(tag) and reader.GetMetaData(tag).strip():
+                side = reader.GetMetaData(tag).strip()
+                break
+        meta["side"] = normalize_side(side)
+        if reader.HasMetaDataKey("0020|0052"):
+            meta["frame_of_reference_uid"] = reader.GetMetaData("0020|0052").strip()
+    except Exception:
+        return meta
+    return meta
+
+
+def load_manifest(path: Path) -> dict[str, dict]:
+    """Load a NIfTI study manifest. Keys are case names or file names."""
+    path = Path(path)
+    rows = []
+    if path.suffix.lower() == ".json":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and "series" in data:
+            data = data["series"]
+        if isinstance(data, dict):
+            rows = [{"case": key, **(value if isinstance(value, dict) else {"study": value})} for key, value in data.items()]
+        elif isinstance(data, list):
+            rows = data
+        else:
+            raise ValueError("manifest JSON must be a list or an object")
+    else:
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+    manifest = {}
+    for row in rows:
+        key = str(row.get("case") or row.get("path") or row.get("file") or "").strip()
+        if not key:
+            continue
+        manifest[key] = {
+            "study_id": str(row.get("study") or row.get("study_id") or "").strip(),
+            "side": normalize_side(str(row.get("side") or row.get("laterality") or "")),
+        }
+        manifest[Path(key).name] = manifest[key]
+    return manifest
+
+
+def find_manifest(root: Path, explicit: Path | None = None) -> Path | None:
+    if explicit is not None:
+        return Path(explicit)
+    for name in ("manifest.json", "manifest.csv"):
+        candidate = Path(root) / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def attach_study_groups(cases: list[dict], manifest: dict[str, dict] | None = None) -> list[dict]:
+    """Attach study_id and side. NIfTI series without a manifest stay ungrouped."""
+    manifest = manifest or {}
+    attached = []
+    for case in cases:
+        item = dict(case)
+        key_hit = manifest.get(item["case"]) or manifest.get(Path(item.get("path", "")).name)
+        if item.get("kind") == "nifti":
+            if key_hit and key_hit.get("study_id"):
+                item["study_id"] = key_hit["study_id"]
+                item["side"] = key_hit.get("side") or "unknown"
+            else:
+                item["study_id"] = item["case"]
+                item["side"] = "unknown"
+                item["ungrouped"] = True
+        else:
+            item["study_id"] = item.get("study_id") or item["case"]
+            item["side"] = normalize_side(item.get("side"))
+        attached.append(item)
+    return attached
+
+
+def group_by_study_side(cases: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for case in cases:
+        key = (str(case.get("study_id") or case["case"]), normalize_side(case.get("side")))
+        groups.setdefault(key, []).append(case)
+    return groups
+
+
+def frame_of_reference_conflict(cases: list[dict]) -> list[str]:
+    frames = sorted({case.get("frame_of_reference_uid") or "" for case in cases if case.get("kind") == "dicom"})
+    frames = [frame for frame in frames if frame]
+    if len(frames) > 1:
+        return frames
+    return []

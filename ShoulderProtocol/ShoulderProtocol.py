@@ -71,6 +71,9 @@ class ShoulderProtocolWidget(ScriptedLoadableModuleWidget):
         self.viewer.setMinimumHeight(220)
         self.layout.addWidget(self.viewer)
         self.docCombo.connect("currentIndexChanged(int)", lambda _i: self.showDoc())
+        self.guideBtn = qt.QPushButton("Open annotator guide")
+        self.layout.addWidget(self.guideBtn)
+        self.guideBtn.connect("clicked()", self.openGuide)
 
         form = qt.QFormLayout()
         self.layout.addLayout(form)
@@ -90,6 +93,28 @@ class ShoulderProtocolWidget(ScriptedLoadableModuleWidget):
         self.runBtn.connect("clicked()", self.runChecks)
         self.showDoc()
         self.layout.addStretch(1)
+
+    def openGuide(self):
+        from ShoulderSegLib.annotator_guide import guide_paths
+
+        dialog = qt.QDialog(slicer.util.mainWindow())
+        dialog.setWindowTitle("Annotator guide")
+        dialog.resize(820, 640)
+        layout = qt.QVBoxLayout(dialog)
+        tabs = qt.QTabWidget()
+        layout.addWidget(tabs)
+        for filename, title, path in guide_paths():
+            browser = qt.QTextBrowser()
+            text = path.read_text(encoding="utf-8") if path.is_file() else f"Missing document: {filename}"
+            if filename.endswith(".md") and hasattr(browser, "setMarkdown"):
+                browser.setMarkdown(text)
+            else:
+                browser.setPlainText(text)
+            tabs.addTab(browser, title)
+        close = qt.QPushButton("Close")
+        close.connect("clicked()", dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()
 
     def showDoc(self):
         name = self.docCombo.currentData
@@ -128,3 +153,6 @@ class ShoulderProtocolTest(ScriptedLoadableModuleTest):
         self.delayDisplay("Protocol resources")
         self.assertTrue((protocol_dir() / "ontology_and_rules.yaml").is_file())
         self.assertTrue((protocol_dir() / "REFERENCES.md").is_file())
+        from ShoulderSegLib.annotator_guide import missing_guide_files
+
+        self.assertEqual(missing_guide_files(), [])

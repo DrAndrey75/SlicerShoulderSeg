@@ -12,7 +12,7 @@ Set `SHOULDERSEG_PYTHON` when the model tools live in another interpreter. The C
 
 | Flag | Meaning |
 |---|---|
-| `--input` | Folder of NIfTI or DICOM series. Required. |
+| `--input` | Folder of NIfTI or DICOM series, one `.nii` or `.nii.gz` file, or a `.zip` archive. Required. |
 | `--output` | Output folder. Required. Must be outside the input folder and outside a MONAI Label datastore. |
 | `--models` | Comma-separated voter list. Default: `mrannotator,totalseg_bones,totalseg_muscles,armslab,musclemap`. |
 | `--gpu` | GPU index. Default: the `gpu` setting, otherwise `0`. `-1` means CPU. |
@@ -25,6 +25,10 @@ Set `SHOULDERSEG_PYTHON` when the model tools live in another interpreter. The C
 | `--planes` | JSON or YAML cutoff planes. Unresolved planes are not invented. |
 | `--config` | JSON settings file for this run. Overrides `SHOULDERSEG_CONFIG`. |
 | `--protected-root` | Refuse output inside this folder. Repeatable. Also set by `SHOULDERSEG_PROTECTED_ROOT`. |
+| `--cross-series` | After per-series consensus, harmonise each study and side. |
+| `--cross-output` | Separate folder for cross-series outputs. Required with `--cross-series`. |
+| `--manifest` | CSV or JSON file with `case`, `study`, and `side` for NIfTI series. |
+| `--confirm-frame-of-reference` | Continue when DICOM Frame of Reference UIDs differ inside one study. |
 
 ## Exit status
 

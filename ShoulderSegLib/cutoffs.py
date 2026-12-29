@@ -45,7 +45,10 @@ class CutPlane:
 
     def unit(self) -> np.ndarray:
         normal = np.asarray(self.normal, float)
-        return normal / np.linalg.norm(normal)
+        length = float(np.linalg.norm(normal))
+        if length < 1e-8:
+            raise ValueError(f"plane {self.name} has a zero normal")
+        return normal / length
 
 
 def plane_from_dict(name: str, data: dict) -> CutPlane:

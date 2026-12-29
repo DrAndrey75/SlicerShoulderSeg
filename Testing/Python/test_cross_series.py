@@ -1,0 +1,153 @@
+"""Cross-series harmonisation on synthetic phantoms. No patient data."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import nibabel as nib
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from ShoulderSegLib.cross_series import harmonise_study, rotation_angle_deg
+from ShoulderSegLib.discover import attach_study_groups, group_by_study_side, load_manifest
+from ShoulderSegLib.geometry_io import resample_to_grid
+from ShoulderSegLib.phantom import consensus_phantom
+from ShoulderSegLib.schema_convert import task05_to_master_rest
+
+
+def _rotation_z(degrees: float) -> np.ndarray:
+    theta = np.radians(degrees)
+    c, s = np.cos(theta), np.sin(theta)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def _master_from_phantom():
+    image, labels = consensus_phantom(shape=(64, 56, 48), spacing=(0.5, 0.5, 0.5))
+    master = task05_to_master_rest(np.asarray(labels.dataobj))
+    # An asymmetric scapular process makes a rotation distinguishable from a translation.
+    master[40:52, 8:14, 30:40] = 2
+    master[46:58, 6:10, 34:44] = 2
+    image_data = np.asarray(image.dataobj).copy()
+    image_data[master > 0] = np.maximum(image_data[master > 0], 180)
+    image = nib.Nifti1Image(image_data.astype(np.float32), image.affine)
+    return image, master
+
+
+def _moved(image, labels, rotation, translation):
+    """Build a moving series whose registration transform maps it back to the reference."""
+    inverse = rotation.T
+    inverse_t = -inverse @ translation
+    moved = resample_to_grid(labels, image.affine, image.shape[:3], image.affine, inverse, inverse_t, order=0).astype(np.uint8)
+    moved_image = resample_to_grid(np.asarray(image.dataobj), image.affine, image.shape[:3], image.affine, inverse, inverse_t, order=1)
+    return nib.Nifti1Image(moved_image.astype(np.float32), image.affine), nib.Nifti1Image(moved, image.affine)
+
+
+def _item(case, image, labels, path):
+    nib.save(labels, str(path))
+    return {"case": case, "image": image, "labels": labels, "label_path": path}
+
+
+def test_recovers_known_shift_and_rotation(tmp_path):
+    image, master = _master_from_phantom()
+    rotation = _rotation_z(5.0)
+    translation = np.array([4.0, -3.0, 1.5])
+    moved_image, moved_labels = _moved(image, master, rotation, translation)
+    ref_path = tmp_path / "ref.nii.gz"
+    mov_path = tmp_path / "mov.nii.gz"
+    series = [
+        _item("visit_T1_Cor", image, nib.Nifti1Image(master, image.affine), ref_path),
+        _item("visit_PD_Sag", moved_image, moved_labels, mov_path),
+    ]
+    report = harmonise_study(series, tmp_path / "study")
+    record = report["series"]["visit_PD_Sag"]["bone_transform"]
+    recovered_t = np.asarray(record["translation"], float)
+    recovered_r = np.asarray(record["rotation"], float)
+    assert np.linalg.norm(recovered_t - translation) <= 0.5
+    assert rotation_angle_deg(recovered_r @ rotation.T) <= 1.0
+    assert (tmp_path / "study" / "visit_PD_Sag" / "harmonised.nii.gz").is_file()
+    assert (tmp_path / "study" / "report.md").is_file()
+    text = (tmp_path / "study" / "report.md").read_text(encoding="utf-8")
+    assert "Physician review" in text
+
+
+def test_differing_fov_does_not_crash(tmp_path):
+    image, master = _master_from_phantom()
+    cropped = master.copy()
+    cropped[:6, :, :] = 0
+    cropped_image = np.asarray(image.dataobj).copy()
+    cropped_image[:6, :, :] = 0
+    report = harmonise_study(
+        [
+            _item("ref_Cor", image, nib.Nifti1Image(master, image.affine), tmp_path / "fov_ref.nii.gz"),
+            _item(
+                "crop_Sag",
+                nib.Nifti1Image(cropped_image.astype(np.float32), image.affine),
+                nib.Nifti1Image(cropped, image.affine),
+                tmp_path / "fov_crop.nii.gz",
+            ),
+        ],
+        tmp_path / "fov",
+    )
+    assert report["pairs"]
+    assert (tmp_path / "fov" / "crop_Sag" / "harmonised.nii.gz").is_file()
+
+
+def test_empty_mask_and_single_series(tmp_path):
+    image, master = _master_from_phantom()
+    empty = nib.Nifti1Image(np.zeros(master.shape, np.uint8), image.affine)
+    report = harmonise_study(
+        [
+            _item("only_Cor", image, nib.Nifti1Image(master, image.affine), tmp_path / "only.nii.gz"),
+        ],
+        tmp_path / "single",
+    )
+    assert report["mode"] == "single_series_passthrough"
+    saved = np.asarray(nib.load(str(tmp_path / "single" / "only_Cor" / "harmonised.nii.gz")).dataobj)
+    assert np.array_equal(saved, master)
+
+    report = harmonise_study(
+        [
+            _item("ref_Cor", image, nib.Nifti1Image(master, image.affine), tmp_path / "ref2.nii.gz"),
+            _item("empty_Ax", image, empty, tmp_path / "empty.nii.gz"),
+        ],
+        tmp_path / "with_empty",
+    )
+    assert "empty_mask" in report["series"]["empty_Ax"]["flags"]
+    empty_out = np.asarray(nib.load(str(tmp_path / "with_empty" / "empty_Ax" / "harmonised.nii.gz")).dataobj)
+    assert int(empty_out.sum()) == 0
+
+
+def test_rare_muscle_is_retained(tmp_path):
+    image, master = _master_from_phantom()
+    assert (master == 8).any()
+    other = master.copy()
+    other[other == 8] = 0
+    report = harmonise_study(
+        [
+            _item("ref_Cor", image, nib.Nifti1Image(master, image.affine), tmp_path / "a.nii.gz"),
+            _item("other_Sag", image, nib.Nifti1Image(other, image.affine), tmp_path / "b.nii.gz"),
+            _item("third_Ax", image, nib.Nifti1Image(other, image.affine), tmp_path / "c.nii.gz"),
+        ],
+        tmp_path / "muscles",
+    )
+    kept = np.asarray(nib.load(str(tmp_path / "muscles" / "ref_Cor" / "harmonised.nii.gz")).dataobj)
+    original = np.asarray(nib.load(str(tmp_path / "muscles" / "ref_Cor" / "consensus_per_series.nii.gz")).dataobj)
+    assert (original == 8).any()
+    assert (kept == 8).any()
+    flags = report["series"]["ref_Cor"]["flags"]
+    if not np.array_equal(kept == 8, original == 8) or "muscle_retained_unagreed" in flags:
+        assert (kept == 8).any()
+
+
+def test_manifest_groups_left_and_right(tmp_path):
+    manifest = tmp_path / "manifest.csv"
+    manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")
+    cases = [
+        {"case": "series_a", "kind": "nifti", "path": "series_a.nii.gz"},
+        {"case": "series_b", "kind": "nifti", "path": "series_b.nii.gz"},
+    ]
+    grouped = group_by_study_side(attach_study_groups(cases, load_manifest(manifest)))
+    assert set(grouped) == {("visit1", "left"), ("visit1", "right")}

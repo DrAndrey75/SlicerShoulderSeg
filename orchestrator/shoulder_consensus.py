@@ -33,10 +33,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ShoulderSegLib.bone_split import load_planes, split_to_master  # noqa: E402
+from ShoulderSegLib.cross_series import harmonise_study  # noqa: E402
 from ShoulderSegLib.consensus_rules import prepare_voter_maps, vote_consensus  # noqa: E402
 from ShoulderSegLib.datastore import datastore_conflict, protected_roots_from_settings  # noqa: E402
-from ShoulderSegLib.discover import LOCALIZER_RE, discover  # noqa: E402
+from ShoulderSegLib.discover import (  # noqa: E402
+    LOCALIZER_RE,
+    attach_study_groups,
+    discover,
+    find_manifest,
+    frame_of_reference_conflict,
+    group_by_study_side,
+    load_manifest,
+)
 from ShoulderSegLib.geometry_io import is_axial_for_musclemap, plane_token, save_label, to_grid  # noqa: E402
+from ShoulderSegLib.input_source import classify_input, prepare_input  # noqa: E402
 from ShoulderSegLib.heal import heal_labels  # noqa: E402
 from ShoulderSegLib.labelmaps import SOURCE_LABELS  # noqa: E402
 from ShoulderSegLib.models import DEFAULT_MODELS, MODELS  # noqa: E402
@@ -514,7 +524,7 @@ def parse_models(text: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path)
+    parser.add_argument("--input", required=True, type=Path, help="Series folder, one .nii/.nii.gz file, or a .zip archive")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--models", default=",".join(DEFAULT_MODELS))
     parser.add_argument("--gpu", type=int, default=None)
@@ -537,6 +547,14 @@ def main() -> int:
         default=[],
         help="Refuse output inside this folder, for example a MONAI Label datasets directory. Repeatable.",
     )
+    parser.add_argument("--cross-series", action="store_true", help="After per-series consensus, harmonise each study and side")
+    parser.add_argument("--cross-output", type=Path, default=None, help="Separate folder for cross-series outputs")
+    parser.add_argument("--manifest", type=Path, default=None, help="CSV or JSON study/side manifest for NIfTI series")
+    parser.add_argument(
+        "--confirm-frame-of-reference",
+        action="store_true",
+        help="Allow cross-series harmonisation when DICOM FrameOfReferenceUID values differ inside one study",
+    )
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
@@ -551,16 +569,37 @@ def main() -> int:
     models = parse_models(args.models)
     inp = args.input.expanduser().resolve()
     out = args.output.expanduser().resolve()
-    if not inp.is_dir():
-        emit(f"ERROR: input folder not found: {inp}")
+    kind = classify_input(inp)
+    if kind == "unsupported" or not inp.exists():
+        emit(f"ERROR: input must be an existing folder, NIfTI file, or zip archive: {inp}")
         return 2
-    if out == inp or inp in out.parents:
+    input_root = inp if kind == "dir" else None
+    if input_root is not None and (out == input_root or input_root in out.parents):
         emit("ERROR: output folder must not sit inside the input folder")
+        return 2
+    if kind != "dir" and out == inp:
+        emit("ERROR: output folder must not be the input file")
         return 2
     blocked = datastore_conflict(out, protected_roots_from_settings(settings, args.protected_root))
     if blocked:
         emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked}")
         return 2
+    cross_out = None
+    if args.cross_series:
+        if args.cross_output is None:
+            emit("ERROR: --cross-series requires --cross-output")
+            return 2
+        cross_out = args.cross_output.expanduser().resolve()
+        if input_root is not None and (cross_out == input_root or input_root in cross_out.parents):
+            emit("ERROR: cross-series output folder must not sit inside the input folder")
+            return 2
+        if cross_out == out:
+            emit("ERROR: --cross-output must be a separate folder from --output")
+            return 2
+        blocked_cross = datastore_conflict(cross_out, protected_roots_from_settings(settings, args.protected_root))
+        if blocked_cross:
+            emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked_cross}")
+            return 2
     if args.planes is not None and not args.planes.expanduser().is_file():
         emit(f"ERROR: planes file not found: {args.planes}")
         return 2
@@ -572,7 +611,23 @@ def main() -> int:
         emit("Voting: unagreed=none. Voxels with one vote among two or more capable sources are dropped.")
     emit(f"Single-source voxels are {'dropped' if args.drop_single_source else 'kept and flagged'}.")
     emit("AI pre-label only. Expert review is required.")
-    cases = discover(inp)
+    staging = None
+    if kind == "zip":
+        if args.dry_run:
+            import tempfile
+
+            staging = Path(tempfile.mkdtemp(prefix="shoulderseg_zip_"))
+        else:
+            staging = out / "_unpacked_input"
+    try:
+        scan_root, cases = prepare_input(inp, staging)
+    except Exception as exc:
+        emit(f"ERROR: {exc}")
+        return 2
+    manifest_root = scan_root if scan_root.is_dir() else scan_root.parent
+    manifest_path = find_manifest(manifest_root, args.manifest.expanduser() if args.manifest else None)
+    manifest = load_manifest(manifest_path) if manifest_path else {}
+    cases = attach_study_groups(cases, manifest)
     if args.cases:
         wanted = {s.strip() for s in args.cases.split(",") if s.strip()}
         cases = [c for c in cases if c["case"] in wanted]
@@ -610,7 +665,60 @@ def main() -> int:
     if STOP:
         emit("STOPPED")
         return 130
+    if args.cross_series and cross_out is not None:
+        rc = run_cross_series(cases, out, cross_out, args)
+        if rc:
+            return rc
     return 0 if stats["error"] == 0 else 1
+
+
+def run_cross_series(cases, per_series_out: Path, cross_out: Path, args) -> int:
+    """Harmonise finished per-series results. Does not change those results."""
+    groups = group_by_study_side(cases)
+    cross_out.mkdir(parents=True, exist_ok=True)
+    emit(f"Cross-series output: {cross_out}")
+    for (study, side), members in groups.items():
+        frames = frame_of_reference_conflict(members)
+        if frames and not args.confirm_frame_of_reference:
+            emit(
+                "ERROR: DICOM FrameOfReferenceUID values differ inside study "
+                f"{study} side {side}. Pass --confirm-frame-of-reference to continue."
+            )
+            return 2
+        prepared = []
+        for case in members:
+            case_dir = per_series_out / case["case"]
+            label_path = case_dir / "consensus.nii.gz"
+            if not label_path.is_file():
+                emit(f"  cross-series skip {case['case']}: per-series consensus missing")
+                continue
+            prov_path = case_dir / "provenance.json"
+            source = case_dir / "source.nii.gz"
+            if prov_path.is_file():
+                prov = json.loads(prov_path.read_text(encoding="utf-8"))
+                source = Path(prov.get("source_image") or source)
+            if not source.is_file():
+                source = Path(case["path"])
+            prepared.append(
+                {
+                    "case": case["case"],
+                    "image": nib.load(str(source)),
+                    "labels": nib.load(str(label_path)),
+                    "label_path": label_path,
+                    "study_id": study,
+                    "side": side,
+                }
+            )
+        if not prepared:
+            continue
+        study_dir = cross_out / f"{study}_{side}"
+        report = harmonise_study(prepared, study_dir)
+        if frames:
+            report.setdefault("flags", []).append("frame_of_reference_mismatch_confirmed")
+            (study_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        emit(f"  cross-series {study} {side}: {report.get('mode')} flags={','.join(report.get('flags') or []) or 'none'}")
+    emit("Cross-series outputs are AI pre-labels. Physician review is required.")
+    return 0
 
 
 if __name__ == "__main__":

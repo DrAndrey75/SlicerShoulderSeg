@@ -70,6 +70,22 @@ class Consensus(ScriptedLoadableModule):
             "Voting rules follow task05_build_consensus_v2. Model authors: MRAnnotator, "
             "TotalSegmentator (Wasserthal et al.), TheARMSLab, MuscleMap consortium, SegmentAnyBone (Mazurowski Lab)."
         )
+        slicer.app.connect("startupCompleted()", self.registerContextMenu)
+        qt.QTimer.singleShot(0, self.registerContextMenu)
+
+    def registerContextMenu(self):
+        try:
+            import ShoulderSegSubjectHierarchyPlugin
+
+            ShoulderSegSubjectHierarchyPlugin.register_plugin()
+        except Exception as exc:
+            print(f"ShoulderSeg context menu was not registered: {exc}")
+        try:
+            import shoulderseg_runtime
+
+            shoulderseg_runtime.install_file_drop()
+        except Exception as exc:
+            print(f"ShoulderSeg file drop was not registered: {exc}")
 
 
 class ConsensusWidget(ScriptedLoadableModuleWidget):
@@ -97,6 +113,21 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         self.outDir = ctk.ctkDirectoryButton()
         self.outDir.directory = settings.value(SETTINGS + "output", str(Path.home() / "shoulder_consensus_runs"))
         form.addRow("Output:", self.outDir)
+        self.crossCheck = qt.QCheckBox("Cross-series harmonisation (optional, after per-series consensus)")
+        self.crossCheck.checked = settings.value(SETTINGS + "cross", "false") in (True, "true", "1")
+        form.addRow(self.crossCheck)
+        self.crossDir = ctk.ctkDirectoryButton()
+        self.crossDir.directory = settings.value(SETTINGS + "cross_output", str(Path.home() / "shoulder_consensus_cross"))
+        form.addRow("Cross-series output:", self.crossDir)
+        self.manifestPath = ctk.ctkPathLineEdit()
+        self.manifestPath.filters = ctk.ctkPathLineEdit.Files
+        self.manifestPath.setToolTip("CSV or JSON manifest with case, study, and side. Required to group NIfTI series.")
+        form.addRow("Study manifest:", self.manifestPath)
+        self.frameCheck = qt.QCheckBox("Confirm differing DICOM frames of reference")
+        self.frameCheck.checked = False
+        form.addRow(self.frameCheck)
+        self.archiveBtn = qt.QPushButton("Run on file/archive...")
+        form.addRow(self.archiveBtn)
 
         model_box = ctk.ctkCollapsibleButton()
         model_box.text = "Models"
@@ -171,6 +202,7 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
 
         self.checkBtn.connect("clicked()", lambda: self.start(dry=True))
         self.startBtn.connect("clicked()", lambda: self.start(dry=False))
+        self.archiveBtn.connect("clicked()", self.runArchive)
         self.stopBtn.connect("clicked()", self.stop)
         self.refreshBtn.connect("clicked()", self.refreshCases)
         self.loadBtn.connect("clicked()", self.loadSelected)
@@ -186,6 +218,19 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
 
     def selectedModels(self):
         return [key for key, check in self.modelChecks.items() if check.checked]
+
+    def runArchive(self):
+        path = qt.QFileDialog.getOpenFileName(
+            slicer.util.mainWindow(),
+            "Run consensus on a NIfTI file or a zip archive",
+            str(Path.home()),
+            "Series (*.nii *.nii.gz *.zip)",
+        )
+        if not path:
+            return
+        import shoulderseg_runtime
+
+        shoulderseg_runtime.run_consensus_on_path(Path(path))
 
     def start(self, dry=False):
         if self.proc and self.proc.state() != qt.QProcess.NotRunning:
@@ -210,6 +255,8 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         settings = qt.QSettings()
         settings.setValue(SETTINGS + "input", inp)
         settings.setValue(SETTINGS + "output", out)
+        settings.setValue(SETTINGS + "cross", "true" if self.crossCheck.checked else "false")
+        settings.setValue(SETTINGS + "cross_output", self.crossDir.directory)
         settings.setValue(SETTINGS + "models", ",".join(models))
         unagreed = self.unagreedCombo.currentData or "flag"
         args = [
@@ -228,6 +275,13 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         self.log(f"Voting mode: unagreed={unagreed}")
         if self.resumeCheck.checked:
             args.append("--resume")
+        if self.crossCheck.checked and not dry:
+            args.extend(["--cross-series", "--cross-output", self.crossDir.directory])
+            manifest = self.manifestPath.currentPath
+            if manifest:
+                args.extend(["--manifest", manifest])
+            if self.frameCheck.checked:
+                args.append("--confirm-frame-of-reference")
         if dry:
             args.append("--dry-run")
         self.proc = qt.QProcess()

@@ -4,7 +4,9 @@ SlicerShoulderSeg prepares shoulder MRI pre-labels in 3D Slicer 5.12. Every mask
 
 ## Install
 
-From source, add these folders to Edit → Application Settings → Modules → Additional module paths, then restart Slicer:
+Quick install: run `install_shoulderseg.py` as described in the README, then restart Slicer.
+
+Manual fallback: add these folders to Edit → Application Settings → Modules → Additional module paths, then restart Slicer:
 
 - `Consensus`
 - `ShoulderProtocol`
@@ -40,6 +42,10 @@ Local consensus needs about 12 GB of GPU memory. On a computer with about 6 GB, 
 
 The written mask is `consensus.nii.gz` in schema `shoulder_master_v1`, labels 0..20. The legacy 15-label vote is saved beside it as `consensus_task05_15.nii.gz`.
 
+Optional cross-series harmonisation runs after the per-series consensus when you enable it and choose a separate output folder. NIfTI series need a manifest with `case`, `study`, and `side`. The harmonised masks are AI pre-labels.
+
+You can also use **Run on file/archive...**, drop one `.zip` or `.nii.gz` onto the Slicer window, or right-click a volume, study, or segmentation in the Data module.
+
 Without a planes file, fragments 16, 17, 19, and 20 stay empty unless label 18 can be measured from the clavicle. Unresolved fragments are reported. They are not invented.
 
 ## Protocol checks
@@ -57,7 +63,26 @@ The report lists rule findings. It does not approve the mask.
 2. Choose the input mask and an output path that is not the input file.
 3. Run bone healing or the muscle corrector.
 
-The module writes a new mask. The result still needs expert review. nnInteractive is contacted only at the URL in settings. LLM refinement stays off unless you enable it and provide your own API key.
+The module writes a new mask. The result still needs expert review. nnInteractive is contacted only at the URL in settings.
+
+## LLM-assisted refinement
+
+This step is off by default. The recommended privacy-preserving provider is a local Ollama server:
+
+- Base URL: `http://127.0.0.1:11434/v1`
+- Model: `qwen2.5:7b` or `qwen2.5:14b`
+
+A cloud OpenAI-compatible API also works with your own key. A non-local URL sends the text summary off this computer.
+
+1. Enable LLM refinement.
+2. Set the base URL and model. A key is optional for a local URL.
+3. Press **Test connection**.
+4. Press **Preview edits** to log the prompt and the proposed edits without writing a mask.
+5. Press **Apply** to write a new mask.
+
+The model receives a structured summary: label volumes, centroids, extents, connected components, side, plane, sequence, rule-check findings, and cross-series flags. It does not receive MRI pixels. Downsampled mask slices are sent only if you turn that option on and confirm the separate consent box.
+
+The model must return JSON edits from this list: `remove_component`, `relabel_component`, `fill_holes`, `restrict_to_cutoff`, `grow_into_label_within_mm`, `flag_for_review`. Unknown operations are rejected. The extension applies accepted edits and writes an English Markdown report. The new mask remains an AI pre-label.
 
 ## MONAI Label exchange
 

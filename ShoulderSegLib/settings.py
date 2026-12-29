@@ -31,6 +31,11 @@ ENV_MAP = {
     "remote_token": "SHOULDERSEG_REMOTE_TOKEN",
     "llm_api_key": "SHOULDERSEG_LLM_API_KEY",
     "llm_enabled": "SHOULDERSEG_LLM_ENABLED",
+    "llm_base_url": "SHOULDERSEG_LLM_BASE_URL",
+    "llm_model": "SHOULDERSEG_LLM_MODEL",
+    "llm_max_chars": "SHOULDERSEG_LLM_MAX_CHARS",
+    "llm_send_slices": "SHOULDERSEG_LLM_SEND_SLICES",
+    "llm_slice_consent": "SHOULDERSEG_LLM_SLICE_CONSENT",
     "gpu": "SHOULDERSEG_GPU",
     "use_slicer_python": "SHOULDERSEG_USE_SLICER_PYTHON",
     "protected_root": "SHOULDERSEG_PROTECTED_ROOT",
@@ -53,6 +58,11 @@ DEFAULTS: dict[str, Any] = {
     "remote_token": "",
     "llm_api_key": "",
     "llm_enabled": False,
+    "llm_base_url": "http://127.0.0.1:11434/v1",
+    "llm_model": "qwen2.5:7b",
+    "llm_max_chars": 24000,
+    "llm_send_slices": False,
+    "llm_slice_consent": False,
     "gpu": 0,
     "use_slicer_python": False,
     "protected_root": "",
@@ -73,10 +83,15 @@ def _coerce(key: str, value: Any) -> Any:
             return int(value)
         except (TypeError, ValueError):
             return 0
-    if key in ("llm_enabled", "use_slicer_python"):
+    if key in ("llm_enabled", "use_slicer_python", "llm_send_slices", "llm_slice_consent"):
         if isinstance(value, bool):
             return value
         return str(value).strip().lower() in ("1", "true", "yes", "on")
+    if key == "llm_max_chars":
+        try:
+            return max(2000, int(value))
+        except (TypeError, ValueError):
+            return 24000
     if key == "accepted_licences":
         return value if isinstance(value, dict) else {}
     return "" if value is None else value
@@ -169,6 +184,19 @@ def python_for_cli(settings: dict[str, Any] | None = None) -> str:
     return sys.executable
 
 
-def llm_allowed(settings: dict[str, Any] | None = None) -> bool:
+def llm_is_local(settings: dict[str, Any] | None = None) -> bool:
+    from urllib.parse import urlparse
+
     settings = settings or get_settings()
-    return bool(settings.get("llm_enabled")) and bool(settings.get("llm_api_key"))
+    host = (urlparse(str(settings.get("llm_base_url") or "")).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
+
+
+def llm_allowed(settings: dict[str, Any] | None = None) -> bool:
+    """Enabled, and either a key is present or the provider URL is local."""
+    settings = settings or get_settings()
+    if not settings.get("llm_enabled"):
+        return False
+    if settings.get("llm_api_key"):
+        return True
+    return llm_is_local(settings)

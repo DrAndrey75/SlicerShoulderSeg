@@ -14,6 +14,9 @@
 - Settings from environment, config file, and defaults
 - Remote client and companion server info endpoint
 - Slicer module source, including resume, Stop, and the progress log hook
+- Cross-series harmonisation on synthetic phantoms
+- Installer path edits on a settings file
+- Optional LLM refinement against an OpenAI-compatible server, including a local server
 
 ## Needs the user's models, GPU, or servers
 
