@@ -67,20 +67,31 @@ The module writes a new mask. The result still needs expert review. nnInteractiv
 
 ## LLM-assisted refinement
 
-This step is off by default. The recommended privacy-preserving provider is a local Ollama server:
+This step is off by default. The primary option is a cloud provider with your own API key. The default documented preset is OpenAI. Local Ollama is an optional alternative.
 
-- Base URL: `http://127.0.0.1:11434/v1`
-- Model: `qwen2.5:7b` or `qwen2.5:14b`
+Provider presets in Shoulder Refine:
 
-A cloud OpenAI-compatible API also works with your own key. A non-local URL sends the text summary off this computer.
+- OpenAI, base URL `https://api.openai.com/v1`, default model `gpt-6.2-sol`
+- xAI (Grok), base URL `https://api.x.ai/v1`, default model `grok-4.7`
+- OpenRouter, base URL `https://openrouter.ai/api/v1`, default model `openai/gpt-6.2-sol`
+- Anthropic, native Messages API at `https://api.anthropic.com`, default model `claude-opus-5-6`
+- Google Gemini, OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai/`, default model `gemini-helium`
+- Custom OpenAI-compatible, with a base URL and model you enter
+- Local (Ollama), base URL `http://127.0.0.1:11434/v1`, for example model `qwen2.5:7b`
+
+Confirm the model name before the first request. A provider can retire a model, and the model field stays editable.
+
+With a cloud provider, only the structured text summary leaves this computer. MRI pixels are not sent. Downsampled mask slices are sent only if you turn on the separate mask-slice toggle and confirm the consent box. Follow your institution's data rules before you enable a cloud provider. Do not send identifiable patient data unless that transfer is allowed.
+
+The API key is stored only in Slicer application settings or in `SHOULDERSEG_LLM_API_KEY`. It is masked in the module, it is not written to the JSON config file, and it is not written to the report or the log.
 
 1. Enable LLM refinement.
-2. Set the base URL and model. A key is optional for a local URL.
+2. Choose a provider preset, confirm the model, and enter your own API key. A key is optional only for local Ollama.
 3. Press **Test connection**.
 4. Press **Preview edits** to log the prompt and the proposed edits without writing a mask.
 5. Press **Apply** to write a new mask.
 
-The model receives a structured summary: label volumes, centroids, extents, connected components, side, plane, sequence, rule-check findings, and cross-series flags. It does not receive MRI pixels. Downsampled mask slices are sent only if you turn that option on and confirm the separate consent box.
+The model receives a structured summary: label volumes, centroids, extents, connected components, side, plane, sequence, rule-check findings, and cross-series flags.
 
 The model must return JSON edits from this list: `remove_component`, `relabel_component`, `fill_holes`, `restrict_to_cutoff`, `grow_into_label_within_mm`, `flag_for_review`. Unknown operations are rejected. The extension applies accepted edits and writes an English Markdown report. The new mask remains an AI pre-label.
 

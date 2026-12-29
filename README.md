@@ -32,7 +32,7 @@ The screenshots use a synthetic phantom. They contain no patient data.
 - MONAI Label mask exchange with shape, affine, and label checks. Writes stay off until confirmed.
 - A companion server for a computer with a small GPU. The server does not write into a MONAI Label datastore.
 - Optional cross-series harmonisation for the series of one study and one side.
-- Optional LLM-assisted refinement that may only request edits from a fixed whitelist. Off by default.
+- Optional LLM-assisted refinement that may only request edits from a fixed whitelist. Off by default. Cloud providers are the primary option and need your own API key.
 
 ## Modules
 

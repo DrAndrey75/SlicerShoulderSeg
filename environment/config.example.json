@@ -14,7 +14,9 @@
   "remote_url": "http://127.0.0.1:8010",
   "remote_token": "",
   "llm_enabled": false,
-  "llm_api_key": "",
+  "llm_provider": "openai",
+  "llm_base_url": "https://api.openai.com/v1",
+  "llm_model": "gpt-6.2-sol",
   "gpu": 0,
   "use_slicer_python": false,
   "protected_root": ""

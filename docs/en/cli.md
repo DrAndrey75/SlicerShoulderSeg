@@ -109,9 +109,11 @@ python orchestrator/shoulder_consensus.py \
 The CLI returns status 2 and writes no consensus when the output folder:
 
 - is the input folder, or sits inside it
-- is, sits inside, or contains a MONAI Label datastore
+- is, sits inside, or contains a MONAI Label datastore or dataset root
+- is inside a folder that contains `datastore*.json`, `images/`, `labels/`, a `datastore` marker, or a `.lock` marker directory
+- is inside a folder named `datasets` that contains such a dataset
+- is an ancestor of such a root
 - matches `labels/original` or `labels/final`
-- contains `datastore*.json` below the output folder
-- sits inside a configured protected root
+- sits inside a configured protected root, including `SHOULDERSEG_PROTECTED_ROOT` and the `protected_root` setting
 
-The guard resolves symlinks before these checks.
+The guard resolves symlinks and runs before any output directory or temp file is created. The same check applies to `--cross-output`, logs, and harmonised outputs.

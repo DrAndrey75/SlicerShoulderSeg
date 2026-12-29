@@ -31,6 +31,7 @@ ENV_MAP = {
     "remote_token": "SHOULDERSEG_REMOTE_TOKEN",
     "llm_api_key": "SHOULDERSEG_LLM_API_KEY",
     "llm_enabled": "SHOULDERSEG_LLM_ENABLED",
+    "llm_provider": "SHOULDERSEG_LLM_PROVIDER",
     "llm_base_url": "SHOULDERSEG_LLM_BASE_URL",
     "llm_model": "SHOULDERSEG_LLM_MODEL",
     "llm_max_chars": "SHOULDERSEG_LLM_MAX_CHARS",
@@ -58,8 +59,9 @@ DEFAULTS: dict[str, Any] = {
     "remote_token": "",
     "llm_api_key": "",
     "llm_enabled": False,
-    "llm_base_url": "http://127.0.0.1:11434/v1",
-    "llm_model": "qwen2.5:7b",
+    "llm_provider": "openai",
+    "llm_base_url": "https://api.openai.com/v1",
+    "llm_model": "gpt-6.2-sol",
     "llm_max_chars": 24000,
     "llm_send_slices": False,
     "llm_slice_consent": False,
@@ -109,10 +111,12 @@ def load_file_config() -> dict[str, Any]:
 
 
 def save_file_config(data: dict[str, Any]) -> Path:
+    """Write settings. The LLM API key is not stored in the JSON file."""
     path = config_path()
     user_data_dir(create=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    clean = {key: value for key, value in data.items() if key != "llm_api_key"}
+    path.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -137,13 +141,27 @@ def _slicer_settings() -> dict[str, Any]:
 def get_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """Precedence: explicit overrides > environment > Slicer settings > config file > defaults."""
     merged = dict(DEFAULTS)
-    merged.update({k: _coerce(k, v) for k, v in load_file_config().items() if k in DEFAULTS or k == "accepted_licences"})
+    file_config = load_file_config()
+    merged.update(
+        {
+            k: _coerce(k, v)
+            for k, v in file_config.items()
+            if (k in DEFAULTS or k == "accepted_licences") and k != "llm_api_key"
+        }
+    )
     merged.update({k: _coerce(k, v) for k, v in _slicer_settings().items()})
     for key, env_name in ENV_MAP.items():
         if env_name in os.environ and os.environ[env_name] != "":
             merged[key] = _coerce(key, os.environ[env_name])
     if overrides:
         merged.update({k: _coerce(k, v) for k, v in overrides.items()})
+    provider_set = any(
+        source.get("llm_provider")
+        for source in (file_config, _slicer_settings(), overrides or {})
+        if isinstance(source, dict)
+    ) or bool(os.environ.get("SHOULDERSEG_LLM_PROVIDER"))
+    if not provider_set:
+        merged["llm_provider"] = _infer_llm_provider(str(merged.get("llm_base_url") or ""))
     if not merged.get("weights_dir"):
         merged["weights_dir"] = str(user_data_dir(create=False) / "weights")
     if not merged.get("python_executable"):
@@ -184,6 +202,25 @@ def python_for_cli(settings: dict[str, Any] | None = None) -> str:
     return sys.executable
 
 
+def _infer_llm_provider(base_url: str) -> str:
+    host = base_url.lower()
+    if "11434" in host or "ollama" in host:
+        return "ollama"
+    if "api.openai.com" in host:
+        return "openai"
+    if "api.x.ai" in host or "api.grok.com" in host or "grok.com" in host:
+        return "xai"
+    if "openrouter.ai" in host:
+        return "openrouter"
+    if "anthropic.com" in host:
+        return "anthropic"
+    if "generativelanguage.googleapis.com" in host:
+        return "gemini"
+    if base_url and base_url.rstrip("/") != DEFAULTS["llm_base_url"].rstrip("/"):
+        return "custom"
+    return "openai"
+
+
 def llm_is_local(settings: dict[str, Any] | None = None) -> bool:
     from urllib.parse import urlparse
 
@@ -192,11 +229,25 @@ def llm_is_local(settings: dict[str, Any] | None = None) -> bool:
     return host in {"localhost", "127.0.0.1", "::1"}
 
 
+def save_slicer_secret(key: str, value: str) -> bool:
+    """Store a secret in Slicer application settings. Returns False outside Slicer."""
+    try:
+        import qt  # type: ignore
+    except ImportError:
+        return False
+    settings = qt.QSettings()
+    settings.setValue(SETTINGS_PREFIX + key, value)
+    return True
+
+
 def llm_allowed(settings: dict[str, Any] | None = None) -> bool:
-    """Enabled, and either a key is present or the provider URL is local."""
+    """Enabled, and either a key is present or the provider is local Ollama."""
     settings = settings or get_settings()
     if not settings.get("llm_enabled"):
         return False
     if settings.get("llm_api_key"):
+        return True
+    provider = str(settings.get("llm_provider") or "")
+    if provider == "ollama":
         return True
     return llm_is_local(settings)

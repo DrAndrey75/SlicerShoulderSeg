@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 from ShoulderSegLib.bone_split import load_planes, split_to_master  # noqa: E402
 from ShoulderSegLib.cross_series import harmonise_study  # noqa: E402
 from ShoulderSegLib.consensus_rules import prepare_voter_maps, vote_consensus  # noqa: E402
-from ShoulderSegLib.datastore import datastore_conflict, protected_roots_from_settings  # noqa: E402
+from ShoulderSegLib.datastore import datastore_conflict, protected_roots_from_settings, refuse_write  # noqa: E402
 from ShoulderSegLib.discover import (  # noqa: E402
     LOCALIZER_RE,
     attach_study_groups,
@@ -81,6 +81,7 @@ class CaseLog:
     def __init__(self, path: Path | None):
         self.path = path
         if path:
+            refuse_write(path)
             path.parent.mkdir(parents=True, exist_ok=True)
 
     def __call__(self, msg: str) -> None:
@@ -110,6 +111,7 @@ def run(cmd, logfile: Path, env=None, timeout_s: float | None = None) -> None:
     global CHILD
     if STOP:
         raise Cancelled("stopped by user")
+    refuse_write(logfile)
     logfile.parent.mkdir(parents=True, exist_ok=True)
     started = time.time()
     with logfile.open("a", encoding="utf-8") as handle:
@@ -159,6 +161,7 @@ def dicom_to_nifti(case: dict, dest: Path) -> Path:
     reader = sitk.ImageSeriesReader()
     reader.SetFileNames(files)
     image = reader.Execute()
+    refuse_write(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     sitk.WriteImage(image, str(dest), useCompression=True)
     return dest
@@ -296,6 +299,8 @@ def process_case(case_info, out_root, models, args, labels, settings) -> dict:
     case = case_info["case"]
     case_dir = out_root / case
     work = case_dir / "work"
+    refuse_write(case_dir)
+    refuse_write(work)
     case_dir.mkdir(parents=True, exist_ok=True)
     log = CaseLog(case_dir / "log.txt")
     started = time.time()
@@ -613,12 +618,30 @@ def main() -> int:
     emit("AI pre-label only. Expert review is required.")
     staging = None
     if kind == "zip":
-        if args.dry_run:
-            import tempfile
+        import tempfile
 
+        roots = protected_roots_from_settings(settings, args.protected_root)
+        if args.dry_run:
+            temp_root = Path(tempfile.gettempdir())
+            # A new staging folder is a sibling of other temp contents. Check that
+            # the temp root itself is not a dataset, without treating every
+            # unrelated descendant under the system temp directory as a conflict.
+            blocked_temp = datastore_conflict(temp_root, roots, search_descendants=False)
+            if blocked_temp:
+                emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked_temp}")
+                return 2
             staging = Path(tempfile.mkdtemp(prefix="shoulderseg_zip_"))
+            blocked_staging = datastore_conflict(staging, roots)
+            if blocked_staging:
+                shutil.rmtree(staging, ignore_errors=True)
+                emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked_staging}")
+                return 2
         else:
             staging = out / "_unpacked_input"
+            blocked_staging = datastore_conflict(staging, roots)
+            if blocked_staging:
+                emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked_staging}")
+                return 2
     try:
         scan_root, cases = prepare_input(inp, staging)
     except Exception as exc:
@@ -640,6 +663,7 @@ def main() -> int:
         emit("DRY-RUN: nothing was computed")
         return 0
 
+    refuse_write(out, protected_roots_from_settings(settings, args.protected_root))
     out.mkdir(parents=True, exist_ok=True)
     stats = {"ok": 0, "error": 0, "skipped": 0, "cancelled": 0}
     total = len(cases)
@@ -675,6 +699,7 @@ def main() -> int:
 def run_cross_series(cases, per_series_out: Path, cross_out: Path, args) -> int:
     """Harmonise finished per-series results. Does not change those results."""
     groups = group_by_study_side(cases)
+    refuse_write(cross_out)
     cross_out.mkdir(parents=True, exist_ok=True)
     emit(f"Cross-series output: {cross_out}")
     for (study, side), members in groups.items():
@@ -712,6 +737,7 @@ def run_cross_series(cases, per_series_out: Path, cross_out: Path, args) -> int:
         if not prepared:
             continue
         study_dir = cross_out / f"{study}_{side}"
+        refuse_write(study_dir)
         report = harmonise_study(prepared, study_dir)
         if frames:
             report.setdefault("flags", []).append("frame_of_reference_mismatch_confirmed")

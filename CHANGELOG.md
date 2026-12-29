@@ -12,6 +12,13 @@ All notable changes to SlicerShoulderSeg are recorded here. The format follows K
 - Annotator guide button in Shoulder Protocol.
 - Optional LLM-assisted refinement with whitelist edits. Off by default.
 - Citation metadata for the Zenodo concept DOI `10.5281/zenodo.25764469`.
+- LLM provider presets for OpenAI, xAI (Grok), OpenRouter, Anthropic, Google Gemini, a custom OpenAI-compatible server, and optional local Ollama.
+
+### Fixed
+
+- The datastore guard refuses an output folder placed in a MONAI Label dataset root, including through a symlink, and checks every write path before creating a directory or temp file.
+- A clavicle-only registration is no longer applied to the whole series. A transform that lowers bone Dice or increases median surface distance is reverted and flagged `registration_rejected_worse`.
+- LLM preview accepts common JSON variants, retries once, and reports `no valid edits` instead of crashing when the model omits an edits list.
 
 ## 0.2.2 — 2026-12-29
 

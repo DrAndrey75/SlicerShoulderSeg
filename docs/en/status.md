@@ -16,7 +16,7 @@
 - Slicer module source, including resume, Stop, and the progress log hook
 - Cross-series harmonisation on synthetic phantoms
 - Installer path edits on a settings file
-- Optional LLM refinement against an OpenAI-compatible server, including a local server
+- Optional LLM refinement against cloud provider presets and a local Ollama server, with mocked endpoint tests
 
 ## Needs the user's models, GPU, or servers
 
@@ -30,5 +30,5 @@
 ## Not included
 
 - Invented cutoff planes. Unresolved fragments stay empty and are reported.
-- Cloud LLM calls. The option stays off, and no API client is bundled
+- Live cloud LLM calls. The option stays off until the user enables it and supplies their own key. Tests use mocked endpoints only
 - Published figures, Word protocol files, and patient data

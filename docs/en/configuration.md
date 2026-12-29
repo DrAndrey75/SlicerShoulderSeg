@@ -36,9 +36,10 @@ Highest first:
 | GPU index | `SHOULDERSEG_GPU` | `0`; `-1` means CPU |
 | Use Slicer Python | `SHOULDERSEG_USE_SLICER_PYTHON` | false |
 | LLM enabled | `SHOULDERSEG_LLM_ENABLED` | false |
-| LLM API key | `SHOULDERSEG_LLM_API_KEY` | empty; optional for a local URL |
-| LLM base URL | `SHOULDERSEG_LLM_BASE_URL` | `http://127.0.0.1:11434/v1` |
-| LLM model | `SHOULDERSEG_LLM_MODEL` | `qwen2.5:7b` |
+| LLM provider | `SHOULDERSEG_LLM_PROVIDER` | `openai`. Also `xai`, `openrouter`, `anthropic`, `gemini`, `custom`, or `ollama` |
+| LLM API key | `SHOULDERSEG_LLM_API_KEY` | empty; required for a cloud provider. Stored in Slicer settings or this environment variable, not in the JSON config file |
+| LLM base URL | `SHOULDERSEG_LLM_BASE_URL` | `https://api.openai.com/v1` |
+| LLM model | `SHOULDERSEG_LLM_MODEL` | `gpt-6.2-sol` |
 | LLM prompt limit | `SHOULDERSEG_LLM_MAX_CHARS` | `24000` |
 | Send mask slices | `SHOULDERSEG_LLM_SEND_SLICES` | false |
 | Slice consent | `SHOULDERSEG_LLM_SLICE_CONSENT` | false |
@@ -55,7 +56,7 @@ Highest first:
 - `environment/config.example.json`
 - `environment/shoulderseg.env.example`
 
-Copy an example, edit the paths, and pass `--config` or set `SHOULDERSEG_CONFIG`. Do not commit a file that contains a token or an API key.
+Copy an example, edit the paths, and pass `--config` or set `SHOULDERSEG_CONFIG`. Do not commit a file that contains a token or an API key. The LLM API key is not saved in `config.json`. Set `SHOULDERSEG_LLM_API_KEY` or enter the key in Slicer, where it is stored in Slicer application settings.
 
 ## Licence records
 

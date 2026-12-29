@@ -23,6 +23,9 @@ def safe_extract_zip(archive: Path, dest: Path) -> Path:
     """Extract a zip, refusing absolute paths and parent-directory escapes."""
     archive = Path(archive)
     dest = Path(dest)
+    from .datastore import refuse_write
+
+    refuse_write(dest)
     dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
     with zipfile.ZipFile(archive) as handle:

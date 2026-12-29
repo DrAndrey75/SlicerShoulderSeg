@@ -142,6 +142,37 @@ def test_rare_muscle_is_retained(tmp_path):
         assert (kept == 8).any()
 
 
+def test_clavicle_only_shift_does_not_move_the_series(tmp_path):
+    image, master = _master_from_phantom()
+    moved = master.copy()
+    clavicle = np.isin(master, (3, 18))
+    moved[clavicle] = 0
+    shifted = np.zeros_like(master)
+    shifted[8:, :, :] = np.where(clavicle[:-8, :, :], master[:-8, :, :], 0)
+    free = moved == 0
+    moved[free & (shifted > 0)] = shifted[free & (shifted > 0)]
+    report = harmonise_study(
+        [
+            _item("ref_T1_Cor", image, nib.Nifti1Image(master, image.affine), tmp_path / "clav_ref.nii.gz"),
+            _item("mov_PD_Cor", image, nib.Nifti1Image(moved, image.affine), tmp_path / "clav_mov.nii.gz"),
+        ],
+        tmp_path / "clavicle",
+    )
+    record = report["series"]["mov_PD_Cor"]
+    transform = record["bone_transform"]
+    assert transform.get("source") != "clavicle"
+    assert transform.get("source") in {"joint", "scapula", "humerus", "identity"}
+    translation = np.asarray(transform["translation"], float)
+    assert float(np.linalg.norm(translation)) < 1.5
+    before = record["before"]["dice_bones_vs_reference"]
+    after = record["after"]["dice_bones_vs_reference"]
+    assert after + 1e-3 >= before
+    assert after > 0.70
+    clavicle_record = (record.get("bone_registration") or {}).get("clavicle") or {}
+    if clavicle_record.get("applied"):
+        assert clavicle_record.get("model") != "identity"
+
+
 def test_manifest_groups_left_and_right(tmp_path):
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")

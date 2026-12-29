@@ -13,6 +13,7 @@ for candidate in (_HERE, _HERE.parent):
     if (candidate / "ShoulderSegLib").is_dir() and str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
+from ShoulderSegLib.datastore import refuse_write  # noqa: E402
 from ShoulderSegLib.paths import orchestrator_script  # noqa: E402
 from ShoulderSegLib.rules_check import check_segmentation, format_report  # noqa: E402
 from ShoulderSegLib.settings import python_for_cli  # noqa: E402
@@ -20,6 +21,7 @@ from ShoulderSegLib.settings import python_for_cli  # noqa: E402
 
 def _work_root() -> Path:
     path = Path(slicer.app.temporaryPath) / "SlicerShoulderSeg"
+    refuse_write(path)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -36,6 +38,8 @@ def run_consensus_on_volumes(volumes, cross_series: bool) -> None:
         shutil.rmtree(work)
     inputs = work / "input"
     outputs = work / "output"
+    refuse_write(inputs)
+    refuse_write(outputs)
     inputs.mkdir(parents=True)
     outputs.mkdir(parents=True)
     manifest = ["case,study,side"]
@@ -66,6 +70,7 @@ def run_consensus_on_path(path: Path) -> None:
     path = Path(path)
     work = _work_root() / "file_run"
     outputs = work / "output"
+    refuse_write(outputs)
     outputs.mkdir(parents=True, exist_ok=True)
     args = [
         str(orchestrator_script()),
@@ -174,6 +179,7 @@ def check_segmentation_node(node) -> None:
         slicer.util.warningDisplay("Select a segmentation")
         return
     work = _work_root() / "protocol"
+    refuse_write(work)
     work.mkdir(parents=True, exist_ok=True)
     label_path = work / "segmentation.nii.gz"
     # Export the segmentation through a labelmap so the checker sees the stored labels.

@@ -33,10 +33,10 @@ def _bootstrap() -> Path:
 _bootstrap()
 
 from ShoulderSegLib.heal import heal_labels  # noqa: E402
-from ShoulderSegLib.llm import refine_mask, status as llm_status, test_connection  # noqa: E402
+from ShoulderSegLib.llm import PROVIDER_ORDER, PROVIDERS, refine_mask, status as llm_status, test_connection  # noqa: E402
 from ShoulderSegLib.muscle_corrector import correct_muscles  # noqa: E402
 from ShoulderSegLib.nninteractive_client import ping  # noqa: E402
-from ShoulderSegLib.settings import get_settings, load_file_config, save_file_config  # noqa: E402
+from ShoulderSegLib.settings import get_settings, load_file_config, save_file_config, save_slicer_secret  # noqa: E402
 
 
 class ShoulderRefine(ScriptedLoadableModule):
@@ -50,8 +50,9 @@ class ShoulderRefine(ScriptedLoadableModule):
             "Stage-3 bone healing and the conservative muscle corrector. "
             "Results remain AI-assisted and need expert review. "
             "nnInteractive is contacted at the URL in settings (default port 1527). "
-            "LLM refinement is off by default. A local OpenAI-compatible server such as Ollama "
-            "can run without a key. A non-local provider needs your own key and sends the text summary off this computer."
+            "LLM refinement is off by default. The primary option is a cloud provider with your own API key. "
+            "Only the structured text summary leaves this computer unless the separate mask-slice toggle is on. "
+            "Follow your institution's data rules. Local Ollama is an optional alternative."
         )
         parent.acknowledgementText = "Bone healing and muscle correction follow the project stage-3 scripts."
 
@@ -87,13 +88,20 @@ class ShoulderRefineWidget(ScriptedLoadableModuleWidget):
         self.llmEnable = qt.QCheckBox("Enable optional LLM refinement")
         self.llmEnable.checked = bool(cfg.get("llm_enabled"))
         llm_form.addRow(self.llmEnable)
-        self.llmUrl = qt.QLineEdit(str(cfg.get("llm_base_url") or "http://127.0.0.1:11434/v1"))
+        self.llmProvider = qt.QComboBox()
+        for provider_id in PROVIDER_ORDER:
+            self.llmProvider.addItem(PROVIDERS[provider_id]["label"], provider_id)
+        current_provider = str(cfg.get("llm_provider") or "openai")
+        index = max(0, self.llmProvider.findData(current_provider))
+        self.llmProvider.setCurrentIndex(index)
+        llm_form.addRow("Provider:", self.llmProvider)
+        self.llmUrl = qt.QLineEdit(str(cfg.get("llm_base_url") or PROVIDERS["openai"]["base_url"]))
         llm_form.addRow("Base URL:", self.llmUrl)
-        self.llmModel = qt.QLineEdit(str(cfg.get("llm_model") or "qwen2.5:7b"))
+        self.llmModel = qt.QLineEdit(str(cfg.get("llm_model") or PROVIDERS["openai"]["model"]))
         llm_form.addRow("Model:", self.llmModel)
         self.llmKey = qt.QLineEdit(str(cfg.get("llm_api_key") or ""))
         self.llmKey.setEchoMode(qt.QLineEdit.Password)
-        llm_form.addRow("API key (optional for local):", self.llmKey)
+        llm_form.addRow("API key (cloud providers):", self.llmKey)
         self.llmOut = ctk.ctkPathLineEdit()
         self.llmOut.filters = ctk.ctkPathLineEdit.Files
         llm_form.addRow("New mask:", self.llmOut)
@@ -118,6 +126,8 @@ class ShoulderRefineWidget(ScriptedLoadableModuleWidget):
         self.llmPreviewBtn.connect("clicked()", lambda: self.runLlm(True))
         self.llmApplyBtn.connect("clicked()", lambda: self.runLlm(False))
         self.llmUrl.connect("textChanged(QString)", lambda _t: self.refreshLlmWarning())
+        self.llmProvider.connect("currentIndexChanged(int)", lambda _i: self.applyProviderPreset())
+        self.refreshLlmWarning()
         self.healBtn.connect("clicked()", lambda: self.run("heal"))
         self.muscleBtn.connect("clicked()", lambda: self.run("muscle"))
         self.nnBtn.connect("clicked()", self.checkNn)
@@ -142,29 +152,43 @@ class ShoulderRefineWidget(ScriptedLoadableModuleWidget):
     def checkNn(self):
         self.log.setPlainText(json.dumps(ping(), indent=2, ensure_ascii=False))
 
+    def applyProviderPreset(self):
+        provider_id = self.llmProvider.currentData or "openai"
+        spec = PROVIDERS.get(provider_id) or PROVIDERS["openai"]
+        if provider_id != "custom":
+            self.llmUrl.setText(spec["base_url"])
+            self.llmModel.setText(spec["model"])
+        self.refreshLlmWarning()
+
     def refreshLlmWarning(self):
-        url = self.llmUrl.text
-        local = any(token in url for token in ("localhost", "127.0.0.1", "[::1]"))
-        if local:
-            self.llmWarn.setText("Local URL. The request stays on this computer if the server is local.")
-        else:
-            self.llmWarn.setText(
-                "Warning: this URL is not local. The structured summary, and mask slices if you consent, will leave this computer."
-            )
+        provider_id = self.llmProvider.currentData or "openai"
+        if provider_id == "ollama":
+            self.llmWarn.setText("Local Ollama. The request stays on this computer if the server is local.")
+            return
+        self.llmWarn.setText(
+            "Cloud provider. Only the structured text summary leaves this computer, unless the separate "
+            "mask-slice toggle is on and you consent. MRI pixels are not sent. Follow your institution's data rules. "
+            "The API key stays in Slicer settings or the environment and is not written to the report."
+        )
 
     def _saveLlmSettings(self):
         data = load_file_config()
+        data.pop("llm_api_key", None)
         data.update(
             {
                 "llm_enabled": bool(self.llmEnable.checked),
+                "llm_provider": self.llmProvider.currentData or "openai",
                 "llm_base_url": self.llmUrl.text,
                 "llm_model": self.llmModel.text,
-                "llm_api_key": self.llmKey.text,
                 "llm_send_slices": bool(self.sliceCheck.checked),
                 "llm_slice_consent": bool(self.sliceConsent.checked),
             }
         )
         save_file_config(data)
+        save_slicer_secret("llm_provider", str(data["llm_provider"]))
+        save_slicer_secret("llm_base_url", str(data["llm_base_url"]))
+        save_slicer_secret("llm_model", str(data["llm_model"]))
+        save_slicer_secret("llm_api_key", self.llmKey.text)
 
     def testLlm(self):
         self._saveLlmSettings()
@@ -208,6 +232,9 @@ class ShoulderRefineLogic(ScriptedLoadableModuleLogic):
             out, report = correct_muscles(labels, spacing)
         else:
             raise ValueError(mode)
+        from ShoulderSegLib.datastore import refuse_write
+
+        refuse_write(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         saved = nib.Nifti1Image(out.astype(np.uint8), image.affine, image.header)
         nib.save(saved, str(dest))

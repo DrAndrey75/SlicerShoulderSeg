@@ -269,6 +269,107 @@ def _transform_of(record: dict) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(record["rotation"], float), np.asarray(record["translation"], float)
 
 
+IDENTITY_TRANSFORM = {
+    "applied": False,
+    "model": "identity",
+    "rotation": np.eye(3).tolist(),
+    "translation": [0.0, 0.0, 0.0],
+    "rotation_deg": 0.0,
+    "translation_mm": 0.0,
+}
+PLANE_BONE = {"H": "humerus", "G": "scapula", "A": "scapula", "C": "scapula", "M": "clavicle"}
+
+
+def _identity_record(reason: str = "identity") -> dict:
+    record = dict(IDENTITY_TRANSFORM)
+    record["rotation"] = list(IDENTITY_TRANSFORM["rotation"])
+    record["translation"] = list(IDENTITY_TRANSFORM["translation"])
+    record["reason"] = reason
+    return record
+
+
+def _applied_transform(record: dict | None) -> tuple[np.ndarray, np.ndarray]:
+    if not record or not record.get("applied"):
+        return np.eye(3), np.zeros(3)
+    return _transform_of(record)
+
+
+def _alignment(moving_mask, moving_affine, ref_mask, ref_affine, ref_shape, rotation, translation) -> tuple[float, float]:
+    moved = resample_to_grid(
+        np.asarray(moving_mask, np.uint8),
+        moving_affine,
+        ref_shape,
+        ref_affine,
+        rotation,
+        translation,
+        order=0,
+    ) > 0
+    dice = _dice(ref_mask, moved)
+    distance = _median_nn(_surface_points(moved, ref_affine), _surface_points(ref_mask, ref_affine))
+    return dice, distance
+
+
+def _registration_worsens(before: tuple[float, float], after: tuple[float, float]) -> bool:
+    dice_before, dist_before = before
+    dice_after, dist_after = after
+    if dice_after + 1e-6 < dice_before:
+        return True
+    if np.isfinite(dist_before) and np.isfinite(dist_after) and dist_after > dist_before + 1e-3:
+        return True
+    return False
+
+
+def _reject_worse(record: dict) -> dict:
+    rejected = dict(record)
+    rejected.update(_identity_record("registration_rejected_worse"))
+    rejected["rejected_transform"] = {
+        "rotation": record.get("rotation"),
+        "translation": record.get("translation"),
+        "model": record.get("model"),
+    }
+    return rejected
+
+
+def _choose_series_transform(joint: dict, bone_records: dict) -> dict:
+    """Series and muscle transform: joint all-bone ICP, else scapula, else humerus. Never clavicle alone."""
+    for source, record in (
+        ("joint", joint),
+        ("scapula", bone_records.get("scapula")),
+        ("humerus", bone_records.get("humerus")),
+    ):
+        if record and record.get("applied"):
+            chosen = dict(record)
+            chosen["source"] = source
+            return chosen
+    chosen = _identity_record("no_series_transform")
+    chosen["source"] = "identity"
+    return chosen
+
+
+def _bone_transform_for(item: dict, bone: str) -> tuple[np.ndarray, np.ndarray]:
+    record = (item.get("bone_records") or {}).get(bone)
+    return _applied_transform(record)
+
+
+def resample_labels_per_bone(item: dict, labels: np.ndarray, dst_shape, dst_affine, registered: bool) -> np.ndarray:
+    """Place each bone with its own transform. Muscles use the series transform."""
+    if not registered:
+        return resample_to_grid(labels, item["image"].affine, dst_shape, dst_affine, order=0)
+    out = np.zeros(dst_shape, np.int16)
+    series_rotation, series_translation = _transform_of(item.get("bone_transform") or IDENTITY_TRANSFORM)
+    non_bone = np.array(labels, copy=True)
+    non_bone[np.isin(labels, BONE_IDS)] = 0
+    moved = resample_to_grid(non_bone.astype(np.uint8), item["image"].affine, dst_shape, dst_affine, series_rotation, series_translation, order=0)
+    out[moved > 0] = moved[moved > 0]
+    for bone, ids in WHOLE_BONE_UNIONS.items():
+        rotation, translation = _bone_transform_for(item, bone)
+        source = np.where(np.isin(labels, ids), labels, 0).astype(np.uint8)
+        placed = resample_to_grid(source, item["image"].affine, dst_shape, dst_affine, rotation, translation, order=0)
+        take = placed > 0
+        out[take] = placed[take]
+    return out
+
+
 def _master_to_whole(labels: np.ndarray) -> np.ndarray:
     out = np.zeros(labels.shape, np.uint8)
     out[_whole_bone(labels, "humerus")] = 1
@@ -354,6 +455,9 @@ def _boundary_distance(mask_a: np.ndarray, affine_a, mask_b: np.ndarray, affine_
 def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
     """Harmonise one study and side. series items need case, image, labels, plane."""
     output_dir = Path(output_dir)
+    from .datastore import refuse_write
+
+    refuse_write(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
         "kind": "ai_prelabel",
@@ -421,7 +525,6 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
                     "class": pair_class,
                 }
             )
-            accepted_for_series = None
             for bone in ("scapula", "humerus", "clavicle"):
                 ref_surface = _surface_points(_whole_bone(ref_labels, bone), ref_affine)
                 mov_surface = _surface_points(_whole_bone(mov_labels, bone), mov_affine)
@@ -449,21 +552,21 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
                                 "reason": "clavicle_rotation_gt_6_translation_only",
                             }
                         )
+                if record.get("applied"):
+                    rotation, translation = _transform_of(record)
+                    bone_mask = _whole_bone(mov_labels, bone)
+                    ref_mask = _whole_bone(ref_labels, bone)
+                    before = _alignment(bone_mask, mov_affine, ref_mask, ref_affine, ref_shape, np.eye(3), np.zeros(3))
+                    after = _alignment(bone_mask, mov_affine, ref_mask, ref_affine, ref_shape, rotation, translation)
+                    if _registration_worsens(before, after):
+                        record = _reject_worse(record)
+                        flags.append("registration_rejected_worse")
                 bone_records[bone] = record
                 initial = record.get("initial_median_mm") or 0
                 if record.get("applied") and (initial > 5.0 or record.get("translation_mm", 0) > 5.0):
                     flags.append("registration_large_motion")
-                if accepted_for_series is None and record.get("applied"):
-                    accepted_for_series = record
-            if accepted_for_series is None:
-                for record in bone_records.values():
-                    if record.get("applied"):
-                        accepted_for_series = record
-                        break
-            if accepted_for_series is not None:
-                series_rotation, series_translation = _transform_of(accepted_for_series)
 
-            # Muscle transform: one joint rigid ICP on all bones.
+            # Series and muscle transform: joint all-bone rigid ICP, else scapula, else humerus.
             ref_all = _surface_points(np.isin(ref_labels, BONE_IDS), ref_affine)
             mov_all = _surface_points(np.isin(mov_labels, BONE_IDS), mov_affine)
             joint = {"applied": False, "rotation": np.eye(3).tolist(), "translation": [0.0, 0.0, 0.0], "model": "identity"}
@@ -485,12 +588,59 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
                     }
                 if shift_mm >= 8.0 or initial >= 8.0:
                     flags.append("high_patient_motion_ge8mm")
-            item["muscle_transform"] = joint
+            before_series = _alignment(
+                np.isin(mov_labels, BONE_IDS),
+                mov_affine,
+                np.isin(ref_labels, BONE_IDS),
+                ref_affine,
+                ref_shape,
+                np.eye(3),
+                np.zeros(3),
+            )
+            series_record = _identity_record("no_series_transform")
+            series_record["source"] = "identity"
+            candidates = []
+            if joint.get("applied"):
+                joint_candidate = dict(joint)
+                joint_candidate["source"] = "joint"
+                candidates.append(joint_candidate)
+            for source in ("scapula", "humerus"):
+                record = bone_records.get(source) or {}
+                if record.get("applied"):
+                    chosen = dict(record)
+                    chosen["source"] = source
+                    candidates.append(chosen)
+            for candidate in candidates:
+                rotation, translation = _transform_of(candidate)
+                after_series = _alignment(
+                    np.isin(mov_labels, BONE_IDS),
+                    mov_affine,
+                    np.isin(ref_labels, BONE_IDS),
+                    ref_affine,
+                    ref_shape,
+                    rotation,
+                    translation,
+                )
+                if _registration_worsens(before_series, after_series):
+                    flags.append("registration_rejected_worse")
+                    continue
+                series_record = candidate
+                break
+            series_rotation, series_translation = _applied_transform(series_record)
+            item["muscle_transform"] = dict(series_record)
+            item["joint_transform"] = joint
         else:
-            item["muscle_transform"] = {"applied": False, "rotation": np.eye(3).tolist(), "translation": [0.0, 0.0, 0.0], "model": "identity"}
+            series_record = _identity_record("reference_or_empty")
+            series_record["source"] = "identity"
+            series_rotation, series_translation = np.eye(3), np.zeros(3)
+            item["muscle_transform"] = dict(series_record)
+            item["joint_transform"] = dict(series_record)
         item["bone_transform"] = {
-            "rotation": series_rotation.tolist(),
+            "rotation": np.asarray(series_rotation, float).tolist(),
             "translation": [float(v) for v in series_translation],
+            "model": series_record.get("model", "identity"),
+            "source": series_record.get("source", "identity"),
+            "applied": bool(series_record.get("applied")),
         }
         item["bone_records"] = bone_records
         item["flags"] = sorted(set(flags))
@@ -503,10 +653,9 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
         if not candidates:
             continue
         best = sorted(candidates, key=lambda item: item["bone_voxels"], reverse=True)[0]
-        rotation, translation = _transform_of(best["bone_transform"])
         whole = _master_to_whole(best["labels_arr"])
-        # Place the best series bones onto the reference grid through the bone transform.
-        whole_ref = resample_to_grid(whole, best["image"].affine, ref_shape, ref_affine, rotation, translation, order=0).astype(np.uint8)
+        # Place each bone with its own transform. The series transform is not taken from the clavicle.
+        whole_ref = resample_labels_per_bone(best, whole, ref_shape, ref_affine, registered=best["case"] != reference["case"]).astype(np.uint8)
         by_plane[token] = {
             "case": best["case"],
             "whole_ref": whole,
@@ -529,8 +678,11 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
     # Apply shared planes to each series' own bone outline.
     harmonised_bones = {}
     for item in series:
-        rotation, translation = _transform_of(item["bone_transform"])
-        series_planes = {name: _plane_in_series(plane, rotation, translation) for name, plane in planes.items()}
+        series_planes = {}
+        for name, plane in planes.items():
+            bone = PLANE_BONE.get(name)
+            rotation, translation = _bone_transform_for(item, bone) if bone else _transform_of(item["bone_transform"])
+            series_planes[name] = _plane_in_series(plane, rotation, translation)
         whole = _master_to_whole(item["labels_arr"])
         if item["empty"] or not planes:
             master = item["labels_arr"].copy()
@@ -552,8 +704,7 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
     for item in series:
         if item["case"] == reference["case"] or item["empty"]:
             continue
-        rotation, translation = _transform_of(item["bone_transform"])
-        moved = resample_to_grid(harmonised_bones[item["case"]], item["image"].affine, ref_shape, ref_affine, rotation, translation, order=0)
+        moved = resample_labels_per_bone(item, harmonised_bones[item["case"]], ref_shape, ref_affine, registered=True)
         for label, name in ((16, "H"), (17, "G"), (18, "M"), (19, "A"), (20, "C")):
             dist = _boundary_distance(ref_master == label, ref_affine, moved == label, ref_affine)
             if dist is None:
@@ -566,6 +717,7 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
     muscle_maps = _vote_muscles(series, reference, harmonised_bones)
     for item in series:
         case_dir = output_dir / item["case"]
+        refuse_write(case_dir)
         case_dir.mkdir(parents=True, exist_ok=True)
         original = item["labels_arr"]
         harmonised = muscle_maps[item["case"]]
@@ -617,14 +769,15 @@ MASTER_LABELS_INV = {value: name for name, value in MASTER_LABELS.items()}
 def _series_metrics(item, reference, labels, registered: bool) -> dict:
     if item["case"] == reference["case"]:
         return {"dice_bones_vs_reference": 1.0, "hd95_bones_mm": 0.0}
-    rotation, translation = _transform_of(item["bone_transform"] if registered else {"rotation": np.eye(3).tolist(), "translation": [0, 0, 0]})
     ref_shape = reference["image"].shape[:3]
     ref_affine = reference["image"].affine
-    moved = resample_to_grid(np.isin(labels, BONE_IDS).astype(np.uint8), item["image"].affine, ref_shape, ref_affine, rotation, translation, order=0) > 0
+    placed = resample_labels_per_bone(item, labels, ref_shape, ref_affine, registered=registered)
+    moved = np.isin(placed, BONE_IDS)
     ref_bones = np.isin(reference["labels_arr"], BONE_IDS)
     dice = _dice(ref_bones, moved)
     hd = _hd95(_surface_points(ref_bones, ref_affine), _surface_points(moved, ref_affine))
     muscle_dice = {}
+    rotation, translation = _transform_of(item["bone_transform"] if registered else IDENTITY_TRANSFORM)
     for muscle in MUSCLE_IDS:
         moved_m = resample_to_grid((labels == muscle).astype(np.uint8), item["image"].affine, ref_shape, ref_affine, rotation, translation, order=0) > 0
         muscle_dice[MASTER_LABELS_INV[muscle]] = round(_dice(reference["labels_arr"] == muscle, moved_m), 4)
@@ -760,6 +913,9 @@ def invert_for_native(rotation, translation):
 
 def _write_passthrough(item, output_dir: Path, report: dict) -> None:
     case_dir = output_dir / item["case"]
+    from .datastore import refuse_write
+
+    refuse_write(case_dir)
     case_dir.mkdir(parents=True, exist_ok=True)
     labels = _labels(item["labels"])
     save_label(item["image"], labels, case_dir / "consensus_per_series.nii.gz", "per-series ai_prelabel unchanged")
@@ -776,6 +932,10 @@ def _write_passthrough(item, output_dir: Path, report: dict) -> None:
 
 
 def _write_reports(output_dir: Path, report: dict) -> None:
+    from .datastore import refuse_write
+
+    refuse_write(output_dir / "report.json")
+    refuse_write(output_dir / "report.md")
     (output_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     lines = [
         "# Cross-series harmonisation report",

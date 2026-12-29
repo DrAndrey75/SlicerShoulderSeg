@@ -39,6 +39,9 @@ def save_label(ref: nib.Nifti1Image, data: np.ndarray, path: Path, descrip: str)
     img.set_qform(ref.affine, int(ref.header["qform_code"]) or 1)
     img.set_sform(ref.affine, int(ref.header["sform_code"]) or 1)
     path = Path(path)
+    from .datastore import refuse_write
+
+    refuse_write(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     nib.save(img, str(path))
     check = nib.load(str(path))
