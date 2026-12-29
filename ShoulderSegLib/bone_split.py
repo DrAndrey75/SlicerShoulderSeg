@@ -13,8 +13,8 @@ A fragment is carved only when its cutoff is resolved:
   plane in the planes file is used instead.
 
 Unresolved fragments stay empty. The parent bone stays on the rest label.
-G, A, and C must not overlap. Overlapping voxels stay on the scapula rest label
-and the conflict is reported. No fragment is invented to hide the conflict.
+G, A, and C must not overlap. Overlapping voxels go to the nearest fragment seed.
+The conflict is reported. A fragment is not invented when its cutoff is unresolved.
 """
 from __future__ import annotations
 
@@ -202,6 +202,7 @@ def split_to_master(
     }
 
     kept_masks: dict[str, np.ndarray] = {}
+    plane_seeds: dict[str, np.ndarray] = {}
     for name in ("H",) + SCAPULA_PLANES:
         frag, rest, frag_name = FRAGMENT_OF_PLANE[name]
         parent = out == rest
@@ -221,23 +222,79 @@ def split_to_master(
             continue
         kept = cut_mask(parent, affine, plane)
         kept_masks[name] = kept
-        entry.update({"status": plane.status, "reason": "carved", "plane_status": plane.status})
+        plane_seeds[name] = np.asarray(plane.point_mm, float)
+        entry.update(
+            {
+                "status": plane.status,
+                "reason": "carved",
+                "plane_status": plane.status,
+                "point_mm": [round(float(v), 2) for v in plane.point_mm],
+                "normal": [round(float(v), 4) for v in plane.unit()],
+            }
+        )
         report["fragments"][name] = entry
 
-    # Scapula fragments: overlap stays on the rest label. Fraction checks run
-    # only after this overlap is resolved.
-    scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
-    conflict = np.zeros(out.shape, bool)
-    for i, left in enumerate(scap_names):
-        for right in scap_names[i + 1 :]:
-            conflict |= kept_masks[left] & kept_masks[right]
-    if conflict.any():
-        report["scapula_fragment_conflict_voxels"] = int(conflict.sum())
-        for name in scap_names:
-            kept_masks[name] = kept_masks[name] & ~conflict
-            report["fragments"][name]["conflict"] = (
-                "G/A/C overlap; overlapping voxels left on scapula_rest; no priority was invented"
-            )
+    scap_requested = any(name in kept_masks or planes.get(name) for name in SCAPULA_PLANES)
+    if scap_requested and (out == 2).any():
+        from .scapula_fragments import carve_scapula_fragments
+
+        supplied = {name: planes.get(name) for name in SCAPULA_PLANES if name in kept_masks}
+        masks, geom = carve_scapula_fragments(whole, affine, supplied)
+        report["scapula_geometry"] = {
+            "planes": geom.get("planes"),
+            "seeds_mm": geom.get("seeds_mm"),
+            "flags": geom.get("flags"),
+            "frame_L": geom.get("frame_L"),
+        }
+        if geom.get("flags"):
+            report.setdefault("flags", []).extend(geom["flags"])
+        if not str(geom.get("reason") or "").startswith("frame_unavailable"):
+            for name in SCAPULA_PLANES:
+                if name not in kept_masks and not planes.get(name):
+                    continue
+                if planes.get(name) and name not in kept_masks:
+                    # Wrong variant or unresolved supplied plane stays unused.
+                    continue
+                mask = masks.get(name)
+                if mask is None or not mask.any():
+                    kept_masks.pop(name, None)
+                    entry = report["fragments"].setdefault(name, {"label": FRAGMENT_OF_PLANE[name][0], "name": FRAGMENT_OF_PLANE[name][2]})
+                    entry["reason"] = "shared_cut_rejected"
+                    entry["status"] = "cutoff_unresolved"
+                    entry["voxels"] = 0
+                    report.setdefault("flags", []).append("shared_cut_rejected")
+                    continue
+                kept_masks[name] = mask
+                plane_info = (geom.get("planes") or {}).get(name) or {}
+                report["fragments"][name].update(
+                    {
+                        "status": plane_info.get("status") or report["fragments"][name].get("status"),
+                        "reason": "carved",
+                        "point_mm": plane_info.get("point_mm") or report["fragments"][name].get("point_mm"),
+                        "normal": plane_info.get("normal") or report["fragments"][name].get("normal"),
+                        "plane_source": plane_info.get("source"),
+                    }
+                )
+        else:
+            # No anatomical frame: keep the half-space, then give overlaps to the nearest plane origin.
+            scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
+            conflict = np.zeros(out.shape, bool)
+            for i, left in enumerate(scap_names):
+                for right in scap_names[i + 1 :]:
+                    conflict |= kept_masks[left] & kept_masks[right]
+            if conflict.any():
+                report["scapula_fragment_conflict_voxels"] = int(conflict.sum())
+                coords = np.argwhere(conflict)
+                phys = coords @ affine[:3, :3].T + affine[:3, 3]
+                for name in scap_names:
+                    kept_masks[name] = kept_masks[name] & ~conflict
+                for point, index in zip(phys, coords):
+                    winner = min(scap_names, key=lambda name: float(np.linalg.norm(point - plane_seeds[name])))
+                    kept_masks[winner][tuple(index)] = True
+                for name in scap_names:
+                    report["fragments"][name]["conflict"] = (
+                        "G/A/C overlap assigned to the nearest plane origin"
+                    )
 
     for name, mask in list(kept_masks.items()):
         if mask.any():

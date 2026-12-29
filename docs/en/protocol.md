@@ -52,7 +52,7 @@ The local no-API stage-4 path records geometry hints. Radius seeds from that pat
 
 Shoulder Protocol runs automatic checks and writes a report. The report lists findings. It does not approve a mask.
 
-Consensus applies H, G, A, and C only when a planes file gives coordinates with status `draft` or `approved`. An unresolved fragment stays empty. The parent bone stays on the rest label. Overlapping glenoid, acromion, and coracoid voxels stay on the scapula rest label, and the conflict is reported.
+Consensus applies H, G, A, and C only when a planes file gives coordinates with status `draft` or `approved`. An unresolved fragment stays empty. The parent bone stays on the rest label. G uses the glenoid normal, A uses the scapular spine axis, and C uses the coracoid axis. The acromion is the superior plate over the humeral head. The coracoid is the anterior superior process. Overlapping glenoid, acromion, and coracoid voxels go to the nearest fragment seed. They are not deleted from every fragment.
 
 ## Files
 

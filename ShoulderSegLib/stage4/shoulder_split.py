@@ -116,16 +116,34 @@ def split_parents(bones: np.ndarray, fr: Frame, params: SplitParams | None = Non
     s_cor_floor = fe["s_sup"] - p.coracoid_below_sup_rim * r
     s_acr_floor = fe["s_sup"] - p.acromion_below_sup_rim * r
 
-    def plane_rec(name, l0, note):
+    def plane_rec(name, point, normal, note):
         return {
-            "point_mm": [round(float(x), 1) for x in (fr.glenoid_center + l0 * fr.L)],
-            "normal": [round(float(x), 3) for x in fr.L], "retained_side": "lateral (+normal)",
+            "point_mm": [round(float(x), 1) for x in point],
+            "normal": [round(float(x), 3) for x in normal],
+            "retained_side": "fragment (+normal)",
             "definition": note,
         }
 
-    rep["planes"]["G"] = plane_rec("G", l_G, f"glenoid medial = {p.neck_plane_medial_to_face:.2f} r medial to face")
-    rep["planes"]["C"] = plane_rec("C", l_C, f"coracoid medial = {p.coracoid_medial_to_face:.2f} r medial to face")
-    rep["planes"]["A"] = plane_rec("A", l_A, f"acromion medial (plate→spine) = {p.acromion_medial_to_face:.2f} r medial to face")
+    # Seed records use distinct axes. The nested lateral offsets above stay local
+    # hints for the stage-4 mask only; they are not the exported G/A/C planes.
+    try:
+        from ..scapula_fragments import estimate_scapula_planes
+
+        distinct = estimate_scapula_planes(bones, fr.affine)
+    except Exception:
+        distinct = {}
+    if "G" in distinct:
+        rep["planes"]["G"] = plane_rec("G", distinct["G"]["point_mm"], distinct["G"]["normal"], "glenoid neck across the glenoid normal")
+    else:
+        rep["planes"]["G"] = plane_rec("G", fr.glenoid_center + l_G * fr.L, fr.L, f"glenoid medial = {p.neck_plane_medial_to_face:.2f} r medial to face")
+    if "C" in distinct:
+        rep["planes"]["C"] = plane_rec("C", distinct["C"]["point_mm"], distinct["C"]["normal"], "coracoid base across the coracoid axis")
+    else:
+        rep["planes"]["C"] = plane_rec("C", fr.glenoid_center + l_C * fr.L, fr.A, "coracoid fallback across the anterior axis")
+    if "A" in distinct:
+        rep["planes"]["A"] = plane_rec("A", distinct["A"]["point_mm"], distinct["A"]["normal"], "acromion base across the scapular spine axis")
+    else:
+        rep["planes"]["A"] = plane_rec("A", fr.glenoid_center + l_A * fr.L, fr.L, f"acromion medial (plate→spine) = {p.acromion_medial_to_face:.2f} r medial to face")
     rep["glenoid_block_mm"] = {"a": [round(a_lo, 1), round(a_hi, 1)], "s": [round(s_lo, 1), round(s_hi, 1)], "l_min": round(l_G, 1)}
 
     def to_mask(sel: np.ndarray) -> np.ndarray:

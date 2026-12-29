@@ -46,7 +46,7 @@ Optional cross-series harmonisation runs after the per-series consensus when you
 
 You can also use **Run on file/archive...**, drop one `.zip` or `.nii.gz` onto the Slicer window, or right-click a volume, study, or segmentation in the Data module.
 
-Without a planes file, fragments 16, 17, 19, and 20 stay empty unless label 18 can be measured from the clavicle. Unresolved fragments are reported. They are not invented.
+Without a planes file, per-series fragments 16, 17, 19, and 20 stay empty unless label 18 can be measured from the clavicle. Cross-series harmonisation then carves the humeral head and the scapular fragments from draft planes, and carves label 18 from each clavicle. Unresolved fragments are reported. They are not invented.
 
 ## Protocol checks
 

@@ -249,6 +249,83 @@ def test_per_series_fragments_stay_non_empty(tmp_path):
             assert (harmonised == label).any(), (case, label, report["series"][case]["split"])
 
 
+def test_cross_series_report_records_scapula_planes(tmp_path):
+    from test_master_schema_split import _scapula_process_phantom
+
+    labels, affine = _scapula_process_phantom()
+    image = np.zeros(labels.shape, np.float32)
+    image[labels > 0] = 180
+    image_nii = nib.Nifti1Image(image, affine)
+    label_nii = nib.Nifti1Image(labels, affine)
+    report = harmonise_study(
+        [
+            _item("ref_T1_Cor", image_nii, label_nii, tmp_path / "scap_ref.nii.gz"),
+            _item("mov_PD_Sag", image_nii, nib.Nifti1Image(labels.copy(), affine), tmp_path / "scap_mov.nii.gz"),
+        ],
+        tmp_path / "scapula",
+    )
+    for name in ("G", "A", "C"):
+        plane = report["shared_planes"][name]
+        assert plane["point_mm"] and plane["normal"]
+    for case in ("ref_T1_Cor", "mov_PD_Sag"):
+        harmonised = np.asarray(nib.load(str(tmp_path / "scapula" / case / "harmonised.nii.gz")).dataobj)
+        split = report["series"][case]["split"]
+        for label, name in ((17, "G"), (19, "A"), (20, "C")):
+            assert (harmonised == label).any(), (case, label, split)
+            assert split["fragments"][name]["point_mm"]
+            assert split["fragments"][name]["normal"]
+        acromion = np.argwhere(harmonised == 19).mean(axis=0)
+        coracoid = np.argwhere(harmonised == 20).mean(axis=0)
+        glenoid = np.argwhere(harmonised == 17).mean(axis=0)
+        assert acromion[0] > glenoid[0]
+        assert coracoid[1] > glenoid[1]
+        assert not np.any((harmonised == 17) & (harmonised == 19))
+
+
+def test_tilted_source_frame_is_skipped(monkeypatch):
+    from ShoulderSegLib import cross_series
+
+    upright = {
+        "case": "upright_Cor",
+        "whole_ref": np.zeros((4, 4, 4), np.uint8),
+        "ref_affine": np.eye(4),
+        "clavicle_ref": np.zeros((4, 4, 4), bool),
+        "scapula_ref": np.zeros((4, 4, 4), bool),
+        "bone_voxels": 10,
+    }
+    tilted = dict(upright)
+    tilted["case"] = "tilted_Cor"
+    tilted["bone_voxels"] = 30
+    upright_b = dict(upright)
+    upright_b["case"] = "upright_b_Cor"
+    upright_b["bone_voxels"] = 12
+
+    def fake_axis(item):
+        if item["case"] == "tilted_Cor":
+            return np.array([-0.307, 0.351, -0.885])
+        return np.array([-0.84, 0.54, -0.03])
+
+    def fake_hints(labels, affine):
+        return {"seed_planes": {"H": {"point_mm": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0]}}, "frame": {}}
+
+    def fake_planes(labels, affine):
+        return {
+            "G": {"point_mm": [1.0, 0.0, 0.0], "normal": [1.0, 0.0, 0.0]},
+            "A": {"point_mm": [0.0, 1.0, 0.0], "normal": [0.0, 1.0, 0.0]},
+            "C": {"point_mm": [0.0, 0.0, 1.0], "normal": [0.0, 0.0, 1.0]},
+        }
+
+    monkeypatch.setattr(cross_series, "_series_lateral_axis", fake_axis)
+    monkeypatch.setattr(cross_series, "local_geometry_hints", fake_hints)
+    monkeypatch.setattr("ShoulderSegLib.scapula_fragments.estimate_scapula_planes", fake_planes)
+    planes, flags = cross_series.shared_planes({"Cor": [tilted, upright, upright_b]})
+    assert "source_frame_tilted" in flags
+    assert planes["G"]["source_case"] != "tilted_Cor"
+    assert planes["A"]["source_case"] != "tilted_Cor"
+    assert planes["C"]["source_case"] != "tilted_Cor"
+    assert planes["G"]["source_case"] in {"upright_Cor", "upright_b_Cor"}
+
+
 def test_manifest_groups_left_and_right(tmp_path):
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")

@@ -168,6 +168,61 @@ def test_raw_acromion_half_space_is_kept_after_overlap():
     assert (master == 2).any()
 
 
+def _scapula_process_phantom():
+    shape = (80, 88, 80)
+    labels = np.zeros(shape, np.uint8)
+    zz, yy, xx = np.ogrid[: shape[0], : shape[1], : shape[2]]
+
+    def ellipsoid(center, radii):
+        return ((zz - center[0]) / radii[0]) ** 2 + ((yy - center[1]) / radii[1]) ** 2 + ((xx - center[2]) / radii[2]) ** 2 <= 1.0
+
+    # Index order is superior, anterior, lateral. The humeral head sits lateral to the glenoid.
+    labels[ellipsoid((36, 40, 50), (11, 11, 11))] = 1
+    labels[12:30, 37:44, 47:54] = 1
+    labels[28:45, 34:47, 36:41] = 2
+    labels[10:40, 26:48, 8:36] = 2
+    labels[42:47, 20:30, 10:44] = 2
+    labels[48:57, 28:46, 42:64] = 2
+    labels[44:53, 50:68, 38:48] = 2
+    labels[54:61, 52:74, 40:68] = 3
+    return labels, np.eye(4)
+
+
+def test_scapula_fragments_are_glenoid_acromion_and_coracoid():
+    labels, affine = _scapula_process_phantom()
+    from ShoulderSegLib.scapula_fragments import estimate_scapula_planes
+
+    planes = estimate_scapula_planes(labels, affine)
+    assert set(planes) == {"G", "A", "C"}
+    normals = [np.asarray(planes[name]["normal"], float) for name in ("G", "A", "C")]
+    # The three cuts are not parallel copies of one lateral axis.
+    assert abs(float(np.dot(normals[0], normals[1]))) < 0.98
+    assert abs(float(np.dot(normals[1], normals[2]))) < 0.98
+    master, report = split_to_master(labels, affine, planes)
+    glenoid = master == 17
+    acromion = master == 19
+    coracoid = master == 20
+    assert glenoid.any() and acromion.any() and coracoid.any()
+    assert not (glenoid & acromion).any()
+    assert not (glenoid & coracoid).any()
+    assert not (acromion & coracoid).any()
+    head = np.argwhere(labels == 1).mean(axis=0)
+    glenoid_c = np.argwhere(glenoid).mean(axis=0)
+    acromion_c = np.argwhere(acromion).mean(axis=0)
+    coracoid_c = np.argwhere(coracoid).mean(axis=0)
+    # Glenoid stays beside the head. Acromion is the lateral plate above the head.
+    # Coracoid is the anterior process.
+    assert glenoid_c[2] < head[2]
+    assert acromion_c[0] > head[0]
+    assert acromion_c[2] > glenoid_c[2]
+    assert coracoid_c[1] > glenoid_c[1]
+    assert coracoid_c[1] > acromion_c[1]
+    for name in ("G", "A", "C"):
+        assert report["fragments"][name]["point_mm"]
+        assert report["fragments"][name]["normal"]
+        assert report["fragments"][name]["reason"] == "carved"
+
+
 def test_m20_carves_lateral_clavicle_when_axis_resolves():
     shape = (40, 90, 24)
     labels = np.zeros(shape, np.uint8)

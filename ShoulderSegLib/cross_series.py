@@ -408,19 +408,61 @@ def _plane_in_series(plane: dict, rotation: np.ndarray, translation: np.ndarray)
     return _map_plane(plane, inverse_r, inverse_t)
 
 
-def shared_planes(series_by_plane: dict[str, dict]) -> tuple[dict[str, dict], list[str]]:
-    """Define shared draft planes. Coronal seeds first, then sagittal, then axial."""
+def _series_lateral_axis(item: dict) -> np.ndarray | None:
+    hints = local_geometry_hints(item["whole_ref"], item["ref_affine"])
+    axis = (hints.get("frame") or {}).get("L")
+    if axis is None:
+        return None
+    vector = np.asarray(axis, float)
+    if vector.shape != (3,) or float(np.linalg.norm(vector)) < 1e-8:
+        return None
+    return vector
+
+
+def shared_planes(series_by_plane: dict[str, list[dict] | dict]) -> tuple[dict[str, dict], list[str]]:
+    """Define shared draft planes. Coronal sources first, then sagittal, then axial.
+
+    A source whose lateral axis differs from the study median by more than 15 degrees
+    is skipped and flagged source_frame_tilted.
+    """
+    from .scapula_fragments import axis_angle_deg, estimate_scapula_planes, median_lateral_axis
+
     chosen: dict[str, dict] = {}
     flags = []
+    ranked: list[tuple[str, dict]] = []
     for token in PLANE_ORDER:
-        item = series_by_plane.get(token)
-        if item is None:
+        group = series_by_plane.get(token)
+        if group is None:
+            continue
+        items = group if isinstance(group, list) else [group]
+        items = sorted(items, key=lambda item: item.get("bone_voxels", 0), reverse=True)
+        for item in items:
+            ranked.append((token, item))
+
+    axes = []
+    for _token, item in ranked:
+        axis = _series_lateral_axis(item)
+        item["lateral_axis"] = None if axis is None else axis.tolist()
+        if axis is not None:
+            axes.append(axis)
+    median_axis = median_lateral_axis(axes)
+
+    for token, item in ranked:
+        axis = None if item.get("lateral_axis") is None else np.asarray(item["lateral_axis"], float)
+        if median_axis is not None and axis is not None and axis_angle_deg(axis, median_axis) > 15.0:
+            flags.append("source_frame_tilted")
+            item["source_frame_tilted"] = True
             continue
         hints = local_geometry_hints(item["whole_ref"], item["ref_affine"])
         seeds = hints.get("seed_planes") or {}
+        distinct = estimate_scapula_planes(item["whole_ref"], item["ref_affine"])
         for name in ("H", "G", "A", "C"):
-            seed = seeds.get(name)
-            if not seed or name in chosen:
+            if name in chosen:
+                continue
+            seed = distinct.get(name) if name in ("G", "A", "C") else seeds.get(name)
+            if not seed:
+                seed = seeds.get(name)
+            if not seed:
                 continue
             normal = np.asarray(seed.get("normal"), float) if seed.get("normal") is not None else None
             point = seed.get("point_mm")
@@ -433,7 +475,7 @@ def shared_planes(series_by_plane: dict[str, dict]) -> tuple[dict[str, dict], li
                 "status": "draft",
                 "source_plane": token,
                 "source_case": item["case"],
-                "note": "Draft shared plane from the best series of this plane. Not an approved protocol cutoff.",
+                "note": "Draft shared plane from a source whose lateral axis agrees with the study. Not an approved protocol cutoff.",
             }
         # Lateral clavicle is always the 20 mm rule, measured on the registered clavicle.
         if "M" not in chosen and item["clavicle_ref"].any():
@@ -442,8 +484,8 @@ def shared_planes(series_by_plane: dict[str, dict]) -> tuple[dict[str, dict], li
 
             identified = _acromial_end_and_axis(item["clavicle_ref"], item["scapula_ref"], item["ref_affine"])
             if identified is not None:
-                tip, axis, _length = identified
-                plane = plane_at_distance_along_axis("M", tip, axis, 20.0, status="draft")
+                tip, axis_m, _length = identified
+                plane = plane_at_distance_along_axis("M", tip, axis_m, 20.0, status="draft")
                 chosen["M"] = {
                     "point_mm": list(plane.point_mm),
                     "normal": list(plane.normal),
@@ -452,6 +494,8 @@ def shared_planes(series_by_plane: dict[str, dict]) -> tuple[dict[str, dict], li
                     "source_plane": token,
                     "source_case": item["case"],
                 }
+        if all(name in chosen for name in ("H", "G", "A", "C", "M")):
+            break
     if not chosen:
         flags.append("shared_planes_unresolved")
     return chosen, flags
@@ -666,15 +710,20 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
         candidates = [item for item in series if item.get("plane") == token and not item.get("empty")]
         if not candidates:
             continue
-        best = sorted(candidates, key=lambda item: item["bone_voxels"], reverse=True)[0]
-        whole = _master_to_whole(best["labels_arr"])
-        by_plane[token] = {
-            "case": best["case"],
-            "whole_ref": whole,
-            "ref_affine": np.asarray(best["image"].affine, float),
-            "clavicle_ref": whole == 3,
-            "scapula_ref": whole == 2,
-        }
+        packed = []
+        for candidate in sorted(candidates, key=lambda item: item["bone_voxels"], reverse=True):
+            whole = _master_to_whole(candidate["labels_arr"])
+            packed.append(
+                {
+                    "case": candidate["case"],
+                    "whole_ref": whole,
+                    "ref_affine": np.asarray(candidate["image"].affine, float),
+                    "clavicle_ref": whole == 3,
+                    "scapula_ref": whole == 2,
+                    "bone_voxels": candidate["bone_voxels"],
+                }
+            )
+        by_plane[token] = packed
     planes, plane_flags = shared_planes(by_plane)
     series_by_case = {item["case"]: item for item in series}
     for name, plane in list(planes.items()):
@@ -709,6 +758,24 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             split_report = {"status": "unchanged", "reason": "empty mask"}
         else:
             master, split_report = split_to_master(whole, item["image"].affine, series_planes)
+            missing = [name for name, label in (("G", 17), ("A", 19), ("C", 20)) if not (master == label).any()]
+            if missing:
+                from .scapula_fragments import estimate_scapula_planes
+
+                local_planes = estimate_scapula_planes(whole, item["image"].affine)
+                if local_planes:
+                    local_master, local_report = split_to_master(whole, item["image"].affine, {**series_planes, **local_planes})
+                    for name, label in (("G", 17), ("A", 19), ("C", 20)):
+                        if (master == label).any() or not (local_master == label).any():
+                            continue
+                        master[local_master == label] = label
+                        fragment = dict((local_report.get("fragments") or {}).get(name) or {})
+                        fragment["reason"] = "carved"
+                        fragment["fallback"] = "series_local_scapula_plane"
+                        split_report.setdefault("fragments", {})[name] = fragment
+                        item["flags"].append("scapula_fragment_local_fallback")
+                    if local_report.get("scapula_geometry"):
+                        split_report["scapula_geometry"] = local_report["scapula_geometry"]
             original = item["labels_arr"]
             for label, name, rest in ((16, "H", 1), (17, "G", 2), (19, "A", 2), (20, "C", 2)):
                 fragment = dict((split_report.get("fragments") or {}).get(name) or {})
@@ -774,8 +841,18 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
         item["split"] = {
             "unresolved": split_report.get("unresolved"),
             "fragments": {
-                name: {"reason": frag.get("reason"), "voxels": frag.get("voxels")}
+                name: {
+                    "reason": frag.get("reason"),
+                    "voxels": frag.get("voxels"),
+                    "point_mm": frag.get("point_mm"),
+                    "normal": frag.get("normal"),
+                    "variant": frag.get("variant"),
+                }
                 for name, frag in (split_report.get("fragments") or {}).items()
+            },
+            "planes": {
+                name: {"point_mm": plane.get("point_mm"), "normal": plane.get("normal"), "variant": plane.get("variant")}
+                for name, plane in series_planes.items()
             },
         }
 

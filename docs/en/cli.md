@@ -56,9 +56,9 @@ The CLI finds NIfTI series and skips mask folders and mask-like names. A folder 
 A fragment is carved only when its plane has `point_mm`, `normal`, and status `draft` or `approved`.
 
 - H uses variant `H_surgical_neck` and writes label 16.
-- G uses variant `G_neck_transition` and writes label 17.
-- A accepts only `A_spine_transition` and writes label 19.
-- C accepts only `C_two_point_axis` and writes label 20.
+- G uses variant `G_neck_transition` and writes label 17. The cut follows the glenoid normal.
+- A accepts only `A_spine_transition` and writes label 19. The cut follows the scapular spine axis, and the fragment is the plate over the humeral head.
+- C accepts only `C_two_point_axis` and writes label 20. The cut follows the coracoid axis, and the fragment is the anterior superior process.
 - Label 18 is `M_20mm` when the acromial end and the clavicle axis resolve, or when a resolved M plane is supplied. The fragment is always the lateral piece, measured from the end nearest the scapula. A clavicle shorter than 25 mm is flagged `short_clavicle_m20`. A supplied M plane that assigns 0% or more than 60% of the clavicle to label 18 is rejected, and the per-series 20 mm carve is used instead.
 
 Example entry. Replace the coordinates with values measured on that series.
