@@ -1,0 +1,48 @@
+SlicerShoulderSeg
+Copyright the SlicerShoulderSeg contributors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This extension orchestrates third-party models. The extension code licence does not relicense those models or their weights. Weights are not distributed here. Each user accepts the model licence before download.
+
+## Models
+
+MRAnnotator
+: Zhou and co-authors. Shoulder and knee bones, Dataset002.
+: Weights: CC BY-NC 4.0. https://creativecommons.org/licenses/by-nc/4.0/
+: https://github.com/lzl199704/MRAnnotator
+
+TotalSegmentator
+: Wasserthal J. et al. TotalSegmentator: robust segmentation of 104 anatomic structures in CT images. Radiology: Artificial Intelligence, 2023.
+: Code: Apache-2.0. https://github.com/wasserth/TotalSegmentator
+: `total_mr` weights are downloaded by TotalSegmentator.
+: Task `thigh_shoulder_muscles_mr` (857) requires a TotalSegmentator licence.
+: Academic licence form: https://backend.totalsegmentator.com/license-academic/
+
+ARM Lab nnU-Net arm muscles
+: Gillespie and co-authors; TheARMSLab.
+: Apache-2.0. https://github.com/TheARMSLab/nnUNet_MRI_arm_muscles
+: Public archive used by the installer: model3.zip (shoulder and upper-arm muscles).
+: The original pipeline referred to this model as Dataset795. Confirm the installed dataset folder name.
+
+MuscleMap
+: McKay MJ, Weber KA, Wesselink EO, et al. MuscleMap. Journal of Imaging, 2024.
+: Project licence stated by the authors: MIT. https://github.com/MuscleMap/MuscleMap
+: Weights: https://doi.org/10.5281/zenodo.21929873
+
+SegmentAnyBone
+: Mazurowski Lab.
+: CC BY-NC 4.0. https://github.com/mazurowski-lab/SegmentAnyBone
+: Optional check. It does not vote.
+
+nnInteractive
+: Isensee F. et al. nnInteractive. https://arxiv.org/abs/2503.08373
+: Code: Apache-2.0. https://github.com/MIC-DKFZ/nnInteractive
+: Weights: CC BY-NC-SA 4.0. https://huggingface.co/MIC-DKFZ/nnInteractive
+
+## Other software
+
+3D Slicer is BSD-style licensed. https://www.slicer.org/
+MONAI Label is Apache-2.0. https://github.com/Project-MONAI/MONAILabel
+nnU-Net is Apache-2.0. https://github.com/MIC-DKFZ/nnUNet
+
+Protocol v3.1 text is included so the labelling rules are not lost. Literature cited by the protocol remains under the publishers' terms. Figures from those sources are not included.

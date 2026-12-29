@@ -1,0 +1,6 @@
+# Companion server uses the same Python as the orchestrator.
+numpy
+nibabel
+scipy
+SimpleITK
+PyYAML

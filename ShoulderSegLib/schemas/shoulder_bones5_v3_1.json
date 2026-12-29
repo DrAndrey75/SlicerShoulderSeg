@@ -1,0 +1,56 @@
+{
+  "schema_id": "shoulder_bones5_v3_1",
+  "title": "Task07 Shoulder Bones5 — 5 bone regions, protocol v3.1 (A_spine_transition)",
+  "version": 1,
+  "status": "pilot_review_only",
+  "protocol": "Resources/Protocol",
+  "labels": {
+    "background": 0,
+    "humeral_head_to_surgical_neck": 1,
+    "glenoid": 2,
+    "lateral_clavicle": 3,
+    "acromion": 4,
+    "coracoid": 5
+  },
+  "colors": {
+    "humeral_head_to_surgical_neck": [
+      255,
+      214,
+      10
+    ],
+    "glenoid": [
+      46,
+      160,
+      90
+    ],
+    "lateral_clavicle": [
+      255,
+      105,
+      40
+    ],
+    "acromion": [
+      45,
+      105,
+      210
+    ],
+    "coracoid": [
+      205,
+      55,
+      75
+    ]
+  },
+  "display_names_ru": {
+    "humeral_head_to_surgical_neck": "Проксимальный отдел плечевой кости до хирургической шейки",
+    "glenoid": "Суставная впадина лопатки (гленоид)",
+    "lateral_clavicle": "Латеральный конец ключицы",
+    "acromion": "Акромион (до перехода в ость)",
+    "coracoid": "Клювовидный отросток"
+  },
+  "cut_planes": {
+    "H": "H_surgical_neck",
+    "G": "G_neck_transition",
+    "A": "A_spine_transition (sole standard)",
+    "C": "C_two_point_axis (trial C_3pt)",
+    "M": "M_morph (trial M_10mm)"
+  }
+}

@@ -1,0 +1,255 @@
+# ontology_and_rules.yaml — машиночитаемая конфигурация v3.1 (уточнение границ по docx «Пять костных областей плечевого сустава»)
+# Правила: null = «не измерено / неизвестно», НЕ ноль. Ничего не придумывать: пустые поля остаются null.
+protocol_version: "3.1"
+language: ru
+
+rule_tags:            # происхождение каждого правила
+  SRC: "исходное соглашение пользователя (менять нельзя без решения пользователя)"
+  REF: "анатомический/технический/методический ориентир из литературы (часто КТ: ориентир, а не готовая маска МРТ)"
+  PROJ: "рабочее проектное правило; требует утверждения на пилотных случаях"
+
+classes:              # устаревший псевдоним coracoid_process НЕ используется
+  - {id: 1, name: humeral_head_to_surgical_neck, tag: SRC, cutoff: H, display_name_ru: "проксимальный отдел плечевой кости до хирургической шейки",
+     scope: "головка, оба бугорка, наружный костный контур, стенки межбугорковой борозды; нижний ориентир — хирургическая шейка (H); анатомическая шейка — только внутренний ориентир"}
+  - {id: 2, name: glenoid,                       tag: SRC, cutoff: G, scope: "суставная поверхность, субхондральная кость, костный ободок и короткий прилежащий отдел шейки до G; хрящ, губа и тело лопатки исключены"}
+  - {id: 3, name: lateral_clavicle,              tag: SRC, cutoff: M, scope: "наружный контур латерального конца и субхондральная пластинка до морфологического перехода в диафиз (M); единый предел для всего исследования"}
+  - {id: 4, name: acromion,                      tag: SRC, cutoff: A, scope: "единственный стандарт A_spine_transition: вся кость акромиона до анатомического перехода в ость лопатки; остальная ость вне масок; альтернативных вариантов нет"}
+  - {id: 5, name: coracoid,                      tag: SRC, cutoff: C, scope: "верхушка, тело и основание клювовидного отростка до C"}
+background: {id: 0, name: background}
+ignore_mask: "отдельная бинарная маска, не класс; неизвестное НЕ превращается в фон"
+class_display_note: "display_name_ru — подпись для текста/отчёта; техническое имя класса не менять (схема отчёта, nnInteractive, скрипты)"
+
+# Очередь РАЗМЕТКИ. Строится только ПОСЛЕ того, как все плоскости H/G/A/C/M определены (см. phases).
+# Позиции 1-3 заданы пользователем [SRC] (как в v2 §0.1); позиции 4-5 — [PROJ]. ID != позиции очереди.
+execution_order: [glenoid, acromion, coracoid, humeral_head_to_surgical_neck, lateral_clavicle]
+execution_order_tag: {1-3: SRC, 4-5: PROJ}
+execution_order_alternative_proposed: [glenoid, humeral_head_to_surgical_neck, acromion, coracoid, lateral_clavicle]  # вариант из брифа v3; применять только после решения пользователя
+workflow_modes:
+  queue_5: {default: true, description: "пять объектов по очереди (execution_order), затем обрезка плоскостями"}
+  coarse_then_split: {default: false, tag: REF, description: "сначала целые плечевая кость, лопатка, ключица (опора: Hess 2023 — маски плечевой кости и лопатки на T1), затем отделение G/A/C/H/M по плоскостям; применять только по решению протокола", note: "Отдельных масок гленоида, акромиона, клюва, ключицы в Hess 2023 нет; КТ-маску на МРТ не переносить, наружный край проверять на МРТ"}
+phases:
+  - {n: 1, name: cutoff_planes, rule: "определить/проверить H,G,A,C,M в физических координатах (мм) -> status approved|draft; без этого фаза 2 не стартует как 'complete'. Основной вариант каждой плоскости; пробные — только для сравнения"}
+  - {n: 2, name: segmentation_queue, rule: "один активный объект; new_object -> scribble(preview=true) -> scribble(preview=false) -> проверка -> commit -> следующий"}
+  - {n: 3, name: postprocess_and_qc, rule: "обрезка плоскостями (scripts/geometry_and_cutoffs.py), проверка пересечений, QC-монтаж, save"}
+
+# Плоскости отсечения. Все поля null, пока не определены по данным. Вокселы с (x - point_mm) · normal >= 0 остаются в сегменте.
+plane_template: &plane {status: unresolved, point_mm: null, normal: null, keep_side: "normal указывает в сторону сохраняемой кости", method: null, variant: null, landmarks: [], series: null, author: null, protocol_version: null, tag: PROJ}
+cut_planes:
+  H: {<<: *plane, variant: H_surgical_neck}
+  G: {<<: *plane, variant: G_neck_transition}
+  A: {<<: *plane, variant: A_spine_transition}
+  C: {<<: *plane, variant: C_two_point_axis}   # рабочий; пробный C_3pt — см. plane_variants
+  M: {<<: *plane, variant: M_morph}            # единый медиальный предел; пробный M_10mm — см. plane_variants
+plane_status_values: [unresolved, draft, approved]
+plane_rules:
+  - "status approved присваивает только эксперт/протокол после пилота; агент ставит максимум draft"
+  - "точка на плоскости ((x-p)·n == 0) относится к сохраняемой стороне — единое правило"
+  - "G, A, C формируют непересекающиеся области одной лопатки; конфликт -> cutoff_unresolved + арбитраж, не произвольный приоритет"
+  - "неутверждённая плоскость => объём не 'complete' (максимум partial) и флаг cutoff_unresolved"
+  - "плоскость задаётся один раз в физических координатах и применяется ко всем сериям; не рисуется заново на каждом срезе"
+  - "ключевой ориентир неразличим / скрыт артефактом / обрезан FOV => плоскость unresolved; не угадывать"
+  - "основной вариант применяется к маске; пробные варианты считаются отдельно (alt_variants) и сравниваются на пилоте, а не подменяют основной"
+  - "литературные плоскости из КТ — ориентир; наружный край маски проверяется на самой МРТ"
+
+# Определения-кандидаты по каждой границе (источники: docx-уточнение; refs -> literature)
+plane_variants:
+  H:
+    primary: H_surgical_neck
+    variants:
+      H_surgical_neck:
+        tag: PROJ
+        status: working
+        definition: "плоскость ниже дистальных концов обоих бугорков, перпендикулярно локальной оси плечевой кости; хирургическая шейка — нижний ориентир"
+        keep: "головка, оба бугорка, наружный костный контур"
+        checks: ["линия не срезала бугорок", "линия не захватила диафиз"]
+        refs: [3]
+    sub_rois:
+      greater_tubercle_roi: {tag: PROJ, optional: true, purpose: "денситометрия/место фиксации якорей; вложена в общую маску, не отдельный класс, не зависит от объёма всей головки", boundary: null}
+    not_equal_to: ["метафизарная зона Blakeney (КТ, плотность губчатой кости): не равна полной маске головки, бугорков и кортикального слоя"]
+    naming_note: "если класс охватывает головку и оба бугорка — корректнее подпись «проксимальный отдел плечевой кости до хирургической шейки»; анатомическая шея только внутренний ориентир"
+  G:
+    primary: G_neck_transition
+    variants:
+      G_neck_transition:
+        tag: PROJ
+        status: working
+        definition: "сечение шейки лопатки в месте перехода латерального утолщения к телу, поперёк локальной оси шейки; универсальной границы шейка/тело в литературе нет"
+        keep: "суставная поверхность, субхондральная кость, костный ободок, короткий прилежащий отдел шейки"
+        exclude: [хрящ, губа, тело_лопатки]
+        refs: [4, 5]
+    sub_rois:
+      glenoid_radiomics_roi: {tag: PROJ, optional: true, depth_mm: null, purpose: "радиомика: вложенная область заранее заданной глубины; depth_mm задаёт протокол до исследования", note: "границу расчётного цилиндра из КТ-работы Eghbali не считать анатомическим краем"}
+    not_cutoff_lines: ["сагиттальная плоскость через глубочайшую точку впадины (Gilliland: оценка суставной линии, не отсечение объёма)", "измерительные линии Meier на МРТ: GDc, GDa, GI, GV, SNL", "КТ-объёмы плотности Eghbali (6 объёмов, включая субхондральную пластинку)"]
+  A:
+    primary: A_spine_transition
+    sole_standard: true
+    note: "решение пользователя: A_spine_transition — единственный стандарт для акромиона; альтернативных/пробных вариантов для A нет; на пилоте варианты A не сравниваются"
+    variants:
+      A_spine_transition:
+        tag: PROJ
+        status: working
+        definition: "переход расширенной акромиальной пластинки в ость лопатки, поперёк локальной оси ости; объём — вся кость акромиона до этого перехода"
+        refs: []
+  C:
+    primary: C_two_point_axis
+    primary_note: "прежнее проектное правило остаётся рабочим, пока пробный вариант не сравнён и не утверждён"
+    variants:
+      C_two_point_axis:
+        tag: PROJ
+        status: working
+        definition: "основание клювовидного: переход корня в верхнюю шейку лопатки (вырезка лопатки медиально, верхний край гленоида латерально), поперёк локальной оси основания"
+      C_3pt:
+        tag: REF
+        status: trial
+        definition: "плоскость основания по трём точкам (3D-КТ, Gilliland 2023, рис. 1): CB_S (верхняя точка основания), CB_I (нижняя точка основания) — находить с сагиттальной стороны; SN — у надлопаточной вырезки, где она переходит в основание отростка"
+        landmarks: [CB_S, CB_I, SN]
+        excluded_point: "латеральная точка у верхнего края гленоида отмечена отдельно и в тройку не входит"
+        tool: "scripts/geometry_and_cutoffs.py: plane_from_three_points (keep_point — точка внутри клюва)"
+        evidence: "авторы измеряли координаты центра основания, а не точность отделения всего отростка на МРТ; межэкспертная согласованность центра: ICC 0,728 (умеренная)"
+        rules: ["не утверждать автоматически; испытать вместо прежнего правила и сравнить", "любая из трёх точек неразличима => plane unresolved", "после отсечения проверить, что верхний край гленоида не попал в маску клюва"]
+        refs: [1, 7]
+  M:
+    primary: M_morph
+    variants:
+      M_morph:
+        tag: PROJ
+        status: working
+        definition: "наружный контур латерального конца и субхондральная пластинка до морфологического перехода метаэпифиза в диафиз"
+        direction_hint: "ось Zenker 2022: через центр акромиальной суставной поверхности и нижнюю точку конусовидного бугорка — только ориентир НАПРАВЛЕНИЯ плоскости; бугорок авторы не объявляли медиальным пределом метаэпифиза"
+        refs: [8]
+      M_10mm:
+        tag: REF
+        status: trial
+        definition: "виртуальный срез латеральных 10 мм от акромиального конца ключицы (Kim 2025, КТ): воспроизводимый фрагмент для морфометрии трансплантата"
+        distance_from_acromial_end_mm: 10
+        role: "отдельная стандартная измерительная область или контрольный вариант; НЕ анатомическая граница метаэпифиза и не замена M_morph"
+        tool: "scripts/geometry_and_cutoffs.py: plane_at_distance_along_axis"
+        refs: [7, 8]
+    rule: "в одном исследовании предел один; второе определение хранится как sub_roi (clavicle_10mm_roi) или alt_variants; «сколько попало в кадр» недопустимо"
+not_cutoff_lines_global: [Friedman_line, Y_slice, acromion_axis_and_angles, critical_angle]
+
+mri_labeling_rules:
+  - "тёмный наружный кортикальный край и субхондральная пластинка входят в разметку там, где их можно проследить"
+  - "срезы, где ориентир скрыт артефактом или обрезан FOV, не использовать как подтверждённый фон; до проверки правила оставлять рабочими (reference_grade=working), не эталонными; область — в ignore"
+  - "КТ-маски из литературы на МРТ не переносить: край проверять на МРТ"
+  - "MPR из толстых корональных срезов не устраняет ограничений реконструкции (Nizinski 2024); линейные измерения надёжнее долей площади"
+
+pilot:
+  required: true
+  case_requirements: "тонкосрезовые случаи (3D-серии); два эксперта независимо ставят плоскости на одних и тех же случаях"
+  single_series_note: "односерийные толстосрезовые случаи (напр. T1_Cor) годятся для H/G/A в плоскости, но не подтверждают C_3pt и анатомический M"
+  comparisons_note: "на пилоте сравниваются только варианты C (C_3pt vs C_two_point_axis) и M (M_morph vs M_10mm); для A единственный стандарт A_spine_transition, вариантов для сравнения нет"
+  comparisons:
+    - {plane: C, compare: [C_two_point_axis, C_3pt]}
+    - {plane: M, compare: [M_morph, M_10mm], note: "как РАЗНЫЕ определения"}
+  reproducibility_metrics: [boundary_shift_mm, plane_angle_deg, volume_change, contour_disagreement_near_cutoff]
+  note: "хороший общий Dice не заменяет оценку расхождения контуров именно возле отсечения"
+
+series_modes:
+  multi_series: {independent_confirmation: true}
+  single_series_only:
+    example: "T1_Cor"
+    study_flags: [single_series_only]
+    default_object_status: partial
+    complete_allowed_only_if_protocol_says_so: true
+    mpr_is_independent: false      # MPR/реформат той же серии НЕ независимая съёмка
+    allowed_checks: [in_plane_contour, adjacent_slice_continuity, other_planes_of_same_volume_as_view_only, leak_vs_neighbour_bone, cutoff_projection_in_native_plane]
+    not_allowed: [confirm_boundary_by_own_MPR, claim_complete_for_bone_edges_perpendicular_to_native_plane, copy_slice_index_between_series, approve_C_3pt_or_anatomical_M_from_one_thick_series]
+
+quality_flags: [uncertain, truncated, metal_artifact, motion, partial_volume, registration_error, geometry_error, cutoff_unresolved, missing_sequence, pathology, postoperative, variant, absent_confirmed, not_assessable, single_series_only, partial, landmark_obscured, trial_variant_used]
+reference_grade_values: [working, reference]
+object_status_values: [not_assessed, complete, partial, absent, not_assessable]
+commit_state_values: [not_started, active, committed, unverified, discarded]
+qc_values: [PASS, WARN, FAIL]
+absent_vs_not_assessable: "absent только при подтверждённой резекции/аплазии; вне FOV -> truncated; неразличимо -> not_assessable; ни то ни другое не успех"
+
+data_sources:   # что доступно и чего нет (по docx)
+  open_mri_dataset_with_5_voxel_classes: "не найден; лучше всего на МРТ подтверждена разметка плечевой кости и лопатки как костей, воспроизводимые способы отделения фрагментов описаны в основном на КТ"
+  hess_2023: "T1-примеры, открытый код; модели и полные результаты по запросу; открытого набора МРТ с пятью масками нет"
+  sewify_2026_zenodo: "STL-поверхности ключицы, лопатки, плечевой кости пяти добровольцев (по МРТ); исходных МРТ и парных воксельных меток нет; годится для демонстрации плоскостей в 3D Slicer и проверки геометрии, не для обучения МРТ-модели"
+  nizinski_2024: "MPR объёмной МРТ для измерения костного дефекта гленоида; линейные измерения надёжнее площади; пять классов не подтверждены"
+
+literature:     # номера как в docx
+  1: "Gilliland L et al. Restoration of glenoid joint line: a three-dimensional analysis of scapular landmarks. JSES Int. 2023;7:478-484. DOI 10.1016/j.jseint.2023.01.012"
+  2: "Hess H et al. Deep-Learning-Based Segmentation of the Shoulder from MRI with Inference Accuracy Prediction. Diagnostics. 2023;13:1668. DOI 10.3390/diagnostics13101668"
+  3: "Blakeney WG et al. Development and assessment of 3-dimensional computed tomography measures of proximal humeral bone density. JSES Int. 2021. DOI 10.1016/j.jseint.2021.07.015"
+  4: "Eghbali P et al. Age- and sex-specific normative values of bone mineral density in the adult glenoid. J Orthop Res. 2023. DOI 10.1002/jor.25379"
+  5: "Meier MP et al. Retrospective MRI analysis of 418 adult shoulder joints to assess the physiological morphology of the glenoid. BMC Med Imaging. 2025;25:35. DOI 10.1186/s12880-025-01568-6"
+  7: "Kim DH, Jung GH, Cho CH. Anatomic Morphometry of the Coracoid Process and Lateral Clavicle for Management of Glenoid Bone Loss. Clin Orthop Surg. 2025;17:657-663. DOI 10.4055/cios24289"
+  8: "Zenker M et al. Three-dimensional morphometric analysis of the lateral clavicle and acromion. SAGE Open Med. 2022. DOI 10.1177/20503121221091395"
+  9: "Sewify A et al. Shoulder 3D Ultrasound Mosaicking Dataset. Zenodo, 2026. DOI 10.5281/zenodo.20283247"
+  10: "Nizinski J et al. Reliability of glenoid measurements performed using Multiplanar Reconstruction of Magnetic Resonance in patients with shoulder instability. Int Orthop. 2024. DOI 10.1007/s00264-024-06226-0"
+
+nninteractive_agent:     # реальные имена инструментов (README + tools.py репозитория MIC-DKFZ/nninteractive-agent)
+  tools: [load_image, image_info, view, montage, projection, render3d, new_object, bbox, scribble, point, undo, stats, commit, discard, edit_object, delete_object, list_objects, save, python]
+  first_prompt_must_be_previewed: true     # scribble/bbox: preview=true, затем те же точки preview=false
+  commit_overlap: {keep: "воксели остаются у уже закоммиченных соседей (срезает утечку)", replace: "воксели отдаются новому объекту"}
+  note: "tool object id — id экземпляра в instance map; класс 1..5 назначается по имени при экспорте (scripts/geometry_and_cutoffs.py: remap_instances_to_classes)"
+  weights_license: "CC BY-NC-SA 4.0 (только некоммерческое использование)"
+
+report_schema:    # JSON Schema (draft 2020-12) итогового отчёта/журнала
+  $schema: "https://json-schema.org/draft/2020-12/schema"
+  type: object
+  required: [protocol_version, study_id, series_mode, cut_planes, labels, operation_log, study_qc]
+  properties:
+    protocol_version: {const: "3.1"}
+    study_id: {type: [string, "null"]}
+    laterality: {enum: [left, right, null]}
+    series_mode: {enum: [multi_series, single_series_only]}
+    workflow_mode: {enum: [queue_5, coarse_then_split]}
+    reference_series: {type: [string, "null"]}
+    working_contrast: {enum: [T1, PD-FS, other, null]}
+    coordinate_system: {type: [string, "null"]}
+    spacing_mm: {type: [array, "null"], items: {type: number}}
+    cut_planes:
+      type: object
+      required: [H, G, A, C, M]
+      additionalProperties:
+        type: object
+        required: [status, point_mm, normal, keep_side]
+        properties:
+          status: {enum: [unresolved, draft, approved]}
+          point_mm: {type: [array, "null"], items: {type: number}, minItems: 3, maxItems: 3}
+          normal: {type: [array, "null"], items: {type: number}, minItems: 3, maxItems: 3}
+          keep_side: {type: [string, "null"]}
+          variant: {type: [string, "null"], description: "определение границы, по которому построена плоскость (напр. C_3pt, M_morph)"}
+          alt_variants: {type: array, items: {type: string}, description: "пробные варианты, построенные только для сравнения (не применялись к маске)"}
+          landmarks: {type: array, items: {type: string}}
+    labels:
+      type: array
+      minItems: 5
+      maxItems: 5
+      items:
+        type: object
+        required: [id, name, status, commit_state, flags]
+        properties:
+          id: {type: integer, minimum: 1, maximum: 5}
+          name: {enum: [humeral_head_to_surgical_neck, glenoid, lateral_clavicle, acromion, coracoid]}
+          status: {enum: [not_assessed, complete, partial, absent, not_assessable]}
+          commit_state: {enum: [not_started, active, committed, unverified, discarded]}
+          tool_object_id: {type: [integer, "null"]}
+          volume_mm3: {type: [number, "null"]}
+          qc: {enum: [PASS, WARN, FAIL, null]}
+          reference_grade: {enum: [working, reference, null], description: "reference только после проверки правила и когда ориентиры видны; скрытые артефактом/FOV ориентиры => working"}
+          sub_rois: {type: array, items: {type: string}, description: "вложенные измерительные области внутри маски (не классы), напр. greater_tubercle_roi, glenoid_radiomics_roi, clavicle_10mm_roi"}
+          flags: {type: array, items: {type: string}}
+          notes: {type: [string, "null"]}
+    operation_log:      # только реально выполненные вызовы
+      type: array
+      items:
+        type: object
+        required: [n, tool]
+        properties:
+          n: {type: integer}
+          tool: {type: string}
+          object: {type: [string, "null"]}
+          args_summary: {type: [string, "null"]}
+          result_summary: {type: [string, "null"]}
+          reason: {type: [string, "null"]}
+    artifacts: {type: array, items: {type: object}}
+    ignore_mask: {type: [string, "null"]}
+    segmentation_file: {type: [string, "null"]}
+    study_qc: {enum: [PASS, WARN, FAIL, null]}
+    limitations: {type: array, items: {type: string}}
+    needs_expert_review: {type: array, items: {type: string}}
+    adjudication_status: {enum: [pending, done]}

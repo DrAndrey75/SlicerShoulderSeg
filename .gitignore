@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build
+build/
+*-build/
+CMakeCache.txt
+CMakeFiles/
+
+# Local runtime (never commit patient data, weights, or secrets)
+*.nii
+*.nii.gz
+*.nrrd
+*.dcm
+weights/
+models_cache/
+licence_acceptance.json
+*.env
+!environment/*.env.example
+.shoulderseg/
+outputs/
+runs/
+
+# Editor
+.idea/
+.vscode/
+*~
+.DS_Store

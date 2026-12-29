@@ -1,0 +1,440 @@
+{
+  "schema_id": "shoulder_atlas_task05_merged",
+  "title": "Task05 Shoulder — whole bones + muscles + 5 bone fragments in one multilabel layer",
+  "version": 2,
+  "status": "fragments_draft_review",
+  "labels": {
+    "background": 0,
+    "humerus_rest": 1,
+    "scapula_rest": 2,
+    "clavicle_rest": 3,
+    "muscle_supraspinatus": 4,
+    "muscle_infraspinatus": 5,
+    "muscle_subscapularis": 6,
+    "muscle_deltoid": 7,
+    "muscle_biceps_brachii": 8,
+    "muscle_brachialis": 9,
+    "muscle_coracobrachialis": 10,
+    "muscle_latissimus_dorsi": 11,
+    "muscle_pectoralis_major": 12,
+    "muscle_teres_major": 13,
+    "muscle_teres_minor": 14,
+    "muscle_triceps_brachii": 15,
+    "humeral_head_to_surgical_neck": 16,
+    "glenoid": 17,
+    "lateral_clavicle_20mm": 18,
+    "acromion": 19,
+    "coracoid": 20
+  },
+  "colors": {
+    "muscle_supraspinatus": [
+      45,
+      105,
+      210
+    ],
+    "muscle_infraspinatus": [
+      46,
+      160,
+      90
+    ],
+    "muscle_subscapularis": [
+      205,
+      55,
+      75
+    ],
+    "muscle_deltoid": [
+      40,
+      190,
+      210
+    ],
+    "muscle_biceps_brachii": [
+      130,
+      80,
+      190
+    ],
+    "muscle_brachialis": [
+      230,
+      190,
+      40
+    ],
+    "muscle_coracobrachialis": [
+      190,
+      70,
+      50
+    ],
+    "muscle_latissimus_dorsi": [
+      70,
+      180,
+      150
+    ],
+    "muscle_pectoralis_major": [
+      220,
+      100,
+      180
+    ],
+    "muscle_teres_major": [
+      100,
+      130,
+      220
+    ],
+    "muscle_teres_minor": [
+      180,
+      140,
+      60
+    ],
+    "muscle_triceps_brachii": [
+      80,
+      190,
+      190
+    ],
+    "humerus_rest": [
+      255,
+      214,
+      10
+    ],
+    "scapula_rest": [
+      255,
+      160,
+      20
+    ],
+    "clavicle_rest": [
+      255,
+      105,
+      40
+    ],
+    "humeral_head_to_surgical_neck": [
+      255,
+      240,
+      120
+    ],
+    "glenoid": [
+      60,
+      200,
+      120
+    ],
+    "lateral_clavicle_20mm": [
+      255,
+      140,
+      90
+    ],
+    "acromion": [
+      90,
+      140,
+      255
+    ],
+    "coracoid": [
+      230,
+      90,
+      120
+    ]
+  },
+  "groups": {
+    "bone_rest": [
+      "humerus_rest",
+      "scapula_rest",
+      "clavicle_rest"
+    ],
+    "bone_fragments": [
+      "humeral_head_to_surgical_neck",
+      "glenoid",
+      "lateral_clavicle_20mm",
+      "acromion",
+      "coracoid"
+    ],
+    "existing_muscles": [
+      "muscle_supraspinatus",
+      "muscle_infraspinatus",
+      "muscle_subscapularis",
+      "muscle_deltoid"
+    ],
+    "dataset795_additions": [
+      "muscle_biceps_brachii",
+      "muscle_brachialis",
+      "muscle_coracobrachialis",
+      "muscle_latissimus_dorsi",
+      "muscle_pectoralis_major",
+      "muscle_teres_major",
+      "muscle_teres_minor",
+      "muscle_triceps_brachii"
+    ]
+  },
+  "notes": "Single non-overlapping multilabel layer in images/labels/final and images/labels/original (identical). Bone fragment voxels (16-20) replace voxels of their parent bone; 1-3 are the remaining parts of the whole bones. Whole bones for radiomics are unions: humerus={1,16}, scapula={2,17,19,20}, clavicle={3,18}. Muscles 4-15 unchanged. Fragments were cut from the Task05 whole bones by cut planes shared across the three planes of each visit (multiplane draft, status draft, not expert-approved), then restricted to fragment ∩ parent bone (0 voxels had to be clipped). Integrated 2026-12-25. Previous 1-3 names were bone_humerus/bone_scapula/bone_clavicle (whole bones).",
+  "display_names_ru": {
+    "humerus_rest": "Плечевая кость дистальнее хирургической шейки (остаток)",
+    "scapula_rest": "Лопатка без гленоида, акромиона и клюва (остаток)",
+    "clavicle_rest": "Ключица медиальнее 20 мм от акромиального конца (остаток)",
+    "humeral_head_to_surgical_neck": "Проксимальный отдел плечевой кости до хирургической шейки",
+    "glenoid": "Суставная впадина лопатки (гленоид)",
+    "lateral_clavicle_20mm": "Латеральные 20 мм ключицы",
+    "acromion": "Акромион (до перехода в ость лопатки)",
+    "coracoid": "Клювовидный отросток"
+  },
+  "whole_bone_unions": {
+    "humerus": {
+      "labels": [
+        1,
+        16
+      ],
+      "members": [
+        "humerus_rest",
+        "humeral_head_to_surgical_neck"
+      ]
+    },
+    "scapula": {
+      "labels": [
+        2,
+        17,
+        19,
+        20
+      ],
+      "members": [
+        "scapula_rest",
+        "glenoid",
+        "acromion",
+        "coracoid"
+      ]
+    },
+    "clavicle": {
+      "labels": [
+        3,
+        18
+      ],
+      "members": [
+        "clavicle_rest",
+        "lateral_clavicle_20mm"
+      ]
+    }
+  },
+  "hierarchy": [
+    {
+      "child": 16,
+      "child_name": "humeral_head_to_surgical_neck",
+      "parent_whole_bone": "humerus",
+      "rest_label": 1,
+      "cut_plane": "H_surgical_neck"
+    },
+    {
+      "child": 17,
+      "child_name": "glenoid",
+      "parent_whole_bone": "scapula",
+      "rest_label": 2,
+      "cut_plane": "G_neck_transition"
+    },
+    {
+      "child": 19,
+      "child_name": "acromion",
+      "parent_whole_bone": "scapula",
+      "rest_label": 2,
+      "cut_plane": "A_spine_transition"
+    },
+    {
+      "child": 20,
+      "child_name": "coracoid",
+      "parent_whole_bone": "scapula",
+      "rest_label": 2,
+      "cut_plane": "C_two_point_axis"
+    },
+    {
+      "child": 18,
+      "child_name": "lateral_clavicle_20mm",
+      "parent_whole_bone": "clavicle",
+      "rest_label": 3,
+      "cut_plane": "M_20mm (lateral 20 mm from AC tip)"
+    }
+  ],
+  "previous_label_names": {
+    "1": "bone_humerus",
+    "2": "bone_scapula",
+    "3": "bone_clavicle"
+  },
+  "label_info": [
+    {
+      "name": "humerus_rest",
+      "idx": 1,
+      "color": [
+        255,
+        214,
+        10
+      ],
+      "display_name_ru": "Плечевая кость дистальнее хирургической шейки (остаток)"
+    },
+    {
+      "name": "scapula_rest",
+      "idx": 2,
+      "color": [
+        255,
+        160,
+        20
+      ],
+      "display_name_ru": "Лопатка без гленоида, акромиона и клюва (остаток)"
+    },
+    {
+      "name": "clavicle_rest",
+      "idx": 3,
+      "color": [
+        255,
+        105,
+        40
+      ],
+      "display_name_ru": "Ключица медиальнее 20 мм от акромиального конца (остаток)"
+    },
+    {
+      "name": "muscle_supraspinatus",
+      "idx": 4,
+      "color": [
+        45,
+        105,
+        210
+      ]
+    },
+    {
+      "name": "muscle_infraspinatus",
+      "idx": 5,
+      "color": [
+        46,
+        160,
+        90
+      ]
+    },
+    {
+      "name": "muscle_subscapularis",
+      "idx": 6,
+      "color": [
+        205,
+        55,
+        75
+      ]
+    },
+    {
+      "name": "muscle_deltoid",
+      "idx": 7,
+      "color": [
+        40,
+        190,
+        210
+      ]
+    },
+    {
+      "name": "muscle_biceps_brachii",
+      "idx": 8,
+      "color": [
+        130,
+        80,
+        190
+      ]
+    },
+    {
+      "name": "muscle_brachialis",
+      "idx": 9,
+      "color": [
+        230,
+        190,
+        40
+      ]
+    },
+    {
+      "name": "muscle_coracobrachialis",
+      "idx": 10,
+      "color": [
+        190,
+        70,
+        50
+      ]
+    },
+    {
+      "name": "muscle_latissimus_dorsi",
+      "idx": 11,
+      "color": [
+        70,
+        180,
+        150
+      ]
+    },
+    {
+      "name": "muscle_pectoralis_major",
+      "idx": 12,
+      "color": [
+        220,
+        100,
+        180
+      ]
+    },
+    {
+      "name": "muscle_teres_major",
+      "idx": 13,
+      "color": [
+        100,
+        130,
+        220
+      ]
+    },
+    {
+      "name": "muscle_teres_minor",
+      "idx": 14,
+      "color": [
+        180,
+        140,
+        60
+      ]
+    },
+    {
+      "name": "muscle_triceps_brachii",
+      "idx": 15,
+      "color": [
+        80,
+        190,
+        190
+      ]
+    },
+    {
+      "name": "humeral_head_to_surgical_neck",
+      "idx": 16,
+      "color": [
+        255,
+        240,
+        120
+      ],
+      "display_name_ru": "Проксимальный отдел плечевой кости до хирургической шейки"
+    },
+    {
+      "name": "glenoid",
+      "idx": 17,
+      "color": [
+        60,
+        200,
+        120
+      ],
+      "display_name_ru": "Суставная впадина лопатки (гленоид)"
+    },
+    {
+      "name": "lateral_clavicle_20mm",
+      "idx": 18,
+      "color": [
+        255,
+        140,
+        90
+      ],
+      "display_name_ru": "Латеральные 20 мм ключицы"
+    },
+    {
+      "name": "acromion",
+      "idx": 19,
+      "color": [
+        90,
+        140,
+        255
+      ],
+      "display_name_ru": "Акромион (до перехода в ость лопатки)"
+    },
+    {
+      "name": "coracoid",
+      "idx": 20,
+      "color": [
+        230,
+        90,
+        120
+      ],
+      "display_name_ru": "Клювовидный отросток"
+    }
+  ]
+}

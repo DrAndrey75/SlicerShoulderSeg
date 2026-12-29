@@ -1,0 +1,20 @@
+{
+  "python_executable": "",
+  "conda_env": "",
+  "musclemap_python": "",
+  "weights_dir": "",
+  "nnunet_results": "",
+  "armslab_root": "",
+  "segmentanybone_python": "",
+  "segmentanybone_wrapper": "",
+  "monai_url": "http://127.0.0.1:8000",
+  "monai_token": "",
+  "nninteractive_url": "http://127.0.0.1:1527",
+  "nninteractive_token": "",
+  "remote_url": "http://127.0.0.1:8010",
+  "remote_token": "",
+  "llm_enabled": false,
+  "llm_api_key": "",
+  "gpu": 0,
+  "use_slicer_python": false
+}
