@@ -43,9 +43,9 @@ class ShoulderRefine(ScriptedLoadableModule):
     def __init__(self, parent):
         super().__init__(parent)
         parent.title = "Shoulder Refine"
-        parent.categories = ["Segmentation.Shoulder MRI"]
+        parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov and project colleagues"]
+        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
         parent.helpText = (
             "Stage-3 bone healing and the conservative muscle corrector. "
             "Results remain AI-assisted and need expert review. "

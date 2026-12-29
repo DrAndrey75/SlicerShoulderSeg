@@ -1,5 +1,7 @@
 # MONAI Label companion
 
+The full English guide is [docs/en/monai-label.md](../docs/en/monai-label.md).
+
 This folder serves the primary schema `shoulder_master_v1` (labels 0..20). The legacy Task05 schema (labels 0..15) is still shipped. This folder does not vendor MONAI Label and it does not include model weights or checkpoints.
 
 Outputs are AI pre-labels. An expert must review them before they are treated as training labels.

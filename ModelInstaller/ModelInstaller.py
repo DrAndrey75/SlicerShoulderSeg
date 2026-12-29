@@ -35,9 +35,9 @@ class ModelInstaller(ScriptedLoadableModule):
     def __init__(self, parent):
         super().__init__(parent)
         parent.title = "Shoulder Model Installer"
-        parent.categories = ["Segmentation.Shoulder MRI"]
+        parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov and project colleagues"]
+        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
         parent.helpText = (
             "Weights are not bundled. Accept each model licence before download. "
             "MRAnnotator and SegmentAnyBone are CC BY-NC 4.0. nnInteractive weights are CC BY-NC-SA 4.0. "

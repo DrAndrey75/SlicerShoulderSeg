@@ -35,9 +35,9 @@ class MONAILabelExchange(ScriptedLoadableModule):
     def __init__(self, parent):
         super().__init__(parent)
         parent.title = "MONAI Label Exchange"
-        parent.categories = ["Segmentation.Shoulder MRI"]
+        parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov and project colleagues"]
+        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
         parent.helpText = (
             "Check a mask against its image (shape, affine, labels 0..20) and push or pull it. "
             "Writes happen only after you confirm. Dry-run is the default."

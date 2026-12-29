@@ -4,13 +4,12 @@ project(SlicerShoulderSeg)
 
 #-----------------------------------------------------------------------------
 # Extension meta-information
-# Homepage and icon URLs are placeholders until the public repository is published.
-set(EXTENSION_HOMEPAGE "https://github.com/Slicer/SlicerShoulderSeg")
-set(EXTENSION_CATEGORY "Segmentation.Shoulder MRI")
-set(EXTENSION_CONTRIBUTORS "Andrey Zhilyakov (orthopaedic surgeon) and project colleagues")
+set(EXTENSION_HOMEPAGE "https://github.com/DrAndrey75/SlicerShoulderSeg")
+set(EXTENSION_CATEGORY "Segmentation")
+set(EXTENSION_CONTRIBUTORS "Andrey Zhilyakov (Ural State Medical University)")
 set(EXTENSION_DESCRIPTION "Shoulder MRI consensus pre-labelling (shoulder_master_v1, labels 0..20), protocol v3.1 rule checks, stage-3 refinement, and MONAI Label exchange. Outputs are AI pre-labels and require expert review.")
-set(EXTENSION_ICONURL "https://raw.githubusercontent.com/Slicer/SlicerShoulderSeg/main/SlicerShoulderSeg.png")
-set(EXTENSION_SCREENSHOTURLS "https://raw.githubusercontent.com/Slicer/SlicerShoulderSeg/main/Resources/Screenshots/consensus_placeholder.png https://raw.githubusercontent.com/Slicer/SlicerShoulderSeg/main/Resources/Screenshots/protocol_placeholder.png")
+set(EXTENSION_ICONURL "https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/SlicerShoulderSeg.png")
+set(EXTENSION_SCREENSHOTURLS "https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/consensus_module.png https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/phantom_segmentation_overlay.png https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/protocol_module.png")
 set(EXTENSION_DEPENDS "NA")
 set(EXTENSION_LICENSE "Apache-2.0")
 set(EXTENSION_README_FILE ${CMAKE_CURRENT_SOURCE_DIR}/README.md)

@@ -47,9 +47,9 @@ class ShoulderProtocol(ScriptedLoadableModule):
     def __init__(self, parent):
         super().__init__(parent)
         parent.title = "Shoulder Protocol"
-        parent.categories = ["Segmentation.Shoulder MRI"]
+        parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov and project colleagues"]
+        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
         parent.helpText = (
             "Browse protocol v3.1 and run automatic geometry and label checks. "
             "The report lists violated rules. It does not replace expert review. "

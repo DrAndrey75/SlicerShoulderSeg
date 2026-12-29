@@ -55,9 +55,9 @@ class Consensus(ScriptedLoadableModule):
     def __init__(self, parent):
         super().__init__(parent)
         parent.title = "Shoulder Consensus"
-        parent.categories = ["Segmentation.Shoulder MRI"]
+        parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov and project colleagues"]
+        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
         parent.helpText = (
             "Runs MRAnnotator, TotalSegmentator total_mr and task 857, ARM Lab, and MuscleMap, "
             "then votes on whole bones and writes the 20-label shoulder_master_v1 schema. "

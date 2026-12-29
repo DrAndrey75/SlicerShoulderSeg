@@ -18,7 +18,7 @@ cd "$HOME/slicer_shoulder_seg/SlicerShoulderSeg-0.2.1"
 1. Start Slicer 5.12.
 2. Edit → Application Settings → Modules → Additional module paths.
 3. Add these five folders from the unpacked archive: `Consensus`, `ShoulderProtocol`, `ShoulderRefine`, `MONAILabelExchange`, `ModelInstaller`.
-4. Restart Slicer. The modules are in **Segmentation.Shoulder MRI**.
+4. Restart Slicer. The modules are in **Segmentation**.
 
 Keep `ShoulderSegLib`, `Resources`, and `orchestrator` next to those folders. That is the unpacked layout.
 

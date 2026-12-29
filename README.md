@@ -1,64 +1,74 @@
 # SlicerShoulderSeg
 
-3D Slicer extension for shoulder MRI pre-labelling, protocol v3.1 rule checks, stage-3 refinement, and MONAI Label mask exchange. A companion server in `monailabel/` runs the same consensus pipeline for computers with a small GPU.
+SlicerShoulderSeg is a 3D Slicer extension that builds consensus AI pre-labels of shoulder MRI bones and muscles, checks those masks against protocol v3.1, and exchanges reviewed masks with MONAI Label.
 
 **Every mask produced by this software is an AI pre-label. An expert must review and correct it. The output is not a diagnosis and is not an approved segmentation.**
 
-Licence of this repository: Apache-2.0. Model weights keep their own licences and are not included. Several models are non-commercial. See [NOTICE](NOTICE) and [docs/en/licences.md](docs/en/licences.md).
+- Homepage and source: https://github.com/DrAndrey75/SlicerShoulderSeg
+- Maintainer: GitHub [@DrAndrey75](https://github.com/DrAndrey75)
+- Contributor: Andrey Zhilyakov (Ural State Medical University)
+- Licence of this repository: Apache-2.0. See [LICENSE.txt](LICENSE.txt).
+- Model weights are not included. Several models are non-commercial. See [NOTICE](NOTICE) and [docs/en/licences.md](docs/en/licences.md).
 
-Russian user guide: [docs/ru/README.md](docs/ru/README.md).
+Russian user notes remain in [docs/ru/README.md](docs/ru/README.md). The technical documentation is in English under [docs/en](docs/en/README.md).
 
-## What it does
+![Shoulder Consensus module in 3D Slicer](Screenshots/consensus_module.png)
 
-| Module | Role |
+![Synthetic phantom with a shoulder_master_v1 overlay](Screenshots/phantom_segmentation_overlay.png)
+
+The screenshots use a synthetic phantom. They contain no patient data.
+
+## Features
+
+- Batch consensus of a folder of NIfTI or DICOM shoulder series.
+- Five voters: MRAnnotator bones, TotalSegmentator `total_mr`, TotalSegmentator task 857, ARM Lab arm muscles, and MuscleMap on axial series only.
+- Optional SegmentAnyBone binary bone check. It does not vote.
+- Primary output schema `shoulder_master_v1`, labels 0..20.
+- Protocol v3.1 rule checks. Cutoff planes are applied only when a planes file resolves them.
+- Stage-3 bone healing and a conservative muscle corrector. Results are written to a new mask.
+- MONAI Label mask exchange with shape, affine, and label checks. Writes stay off until confirmed.
+- A companion server for a computer with a small GPU. The server does not write into a MONAI Label datastore.
+
+## Modules
+
+| Module | What it does |
 |---|---|
-| Shoulder Consensus | Batch consensus of a folder of NIfTI or DICOM series |
-| Shoulder Protocol | Browse protocol v3.1 and write a rule-check report |
-| Shoulder Refine | Stage-3 bone healing, muscle corrector, nnInteractive connection check |
-| MONAI Label Exchange | Push and pull masks after shape, affine, and label checks |
-| Shoulder Model Installer | Record licence acceptance, download or explain weights, store settings |
+| Shoulder Consensus | Runs the voters on a folder of series, votes on whole bones, and writes the 20-label consensus. |
+| Shoulder Protocol | Opens the protocol v3.1 text and writes a rule-check report for a segmentation. |
+| Shoulder Refine | Runs stage-3 bone healing and the muscle corrector, and checks the nnInteractive connection. |
+| MONAI Label Exchange | Validates a mask and pushes or pulls it after the user confirms the write. |
+| Shoulder Model Installer | Records licence acceptance, explains or downloads weights, and stores local settings. |
 
-Consensus voters:
+## Install from the Extensions Manager
 
-1. MRAnnotator Dataset002 — bones. The input is reoriented to LAS with an axis permutation, and the prediction is mapped back onto the original grid.
-2. TotalSegmentator `total_mr` — bone vote.
-3. TotalSegmentator `thigh_shoulder_muscles_mr` (task 857) — cuff and girdle muscles.
-4. ARM Lab nnU-Net — 12 arm muscles.
-5. MuscleMap v1.4 — axial series only.
+After the extension is listed in the Slicer Extensions Catalog:
 
-SegmentAnyBone is an optional binary bone check. It does not vote.
+1. Install 3D Slicer 5.12 or a compatible preview build.
+2. Open View → Extensions Manager.
+3. Search for **SlicerShoulderSeg** and install it.
+4. Restart Slicer. The modules are in the **Segmentation** category.
 
-Voting follows `task05_build_consensus_v2`:
+Until the catalog listing is published, install from source as described below.
 
-- `n` is the number of capable sources that ran and produced any voxel. An empty output is a failed model, not a vote of absence.
-- If `n >= 2`, a voxel is accepted when votes `>= max(2, ceil(n/2))`.
-- If `n == 1`, the voxel is kept and flagged `single_source`.
-- Conflicts keep the highest vote fraction. Ties use anatomical priority, bones first.
-- The default voting mode is `--unagreed flag`, matching the validated consensus v2 run. A voxel with one vote among two or more capable sources is kept and marked in the single-source map. `--unagreed none` drops those voxels.
-- Humerus and clavicle keep the largest component. The four cuff and deltoid muscles keep components of at least 10% of the largest. Islands below 1% are removed. The scapula is not reduced to one component.
+## Install from source
 
-The written consensus uses `shoulder_master_v1`, labels 0..20. Voting still runs on whole bones. Labels 1–3 are the bone remainder after fragments 16–20 are carved out. The legacy 15-label Task05 map is saved as `consensus_task05_15.nii.gz`, and converters exist both ways. See `monailabel/README.md`.
+No CMake build is required for the scripted modules.
 
-Protocol v3.1 text is included under Apache-2.0 with the co-authors' consent. See [NOTICE](NOTICE). Figures from papers, W-Radiology, and Radiopaedia are not included.
+1. Clone the repository:
 
-A no-build archive and the server test steps are described in [TESTING_ON_SERVER.md](TESTING_ON_SERVER.md).
+```bash
+git clone https://github.com/DrAndrey75/SlicerShoulderSeg.git
+cd SlicerShoulderSeg
+```
 
-## Requirements
+2. In Slicer, open Edit → Application Settings → Modules → Additional module paths.
+3. Add these five folders: `Consensus`, `ShoulderProtocol`, `ShoulderRefine`, `MONAILabelExchange`, and `ModelInstaller`.
+4. Keep `ShoulderSegLib`, `Resources`, and `orchestrator` next to those folders. That is the repository layout.
+5. Restart Slicer.
 
-- 3D Slicer 5.12
-- For local consensus: a GPU with about 12 GB of memory, and a Python environment with the model tools
-- For a PC with about 6 GB of GPU memory: remote mode and the companion server on a larger GPU
-- Python packages for the orchestrator: numpy, nibabel, scipy, SimpleITK
+A release archive unpacks to the same layout. See [TESTING_ON_SERVER.md](TESTING_ON_SERVER.md).
 
-Models currently run in an external environment. The installer can also install packages into a Python you choose, including Slicer's Python when you set that explicitly. Heavy packages (PyTorch, nnU-Net, TotalSegmentator) belong in the external environment.
-
-## Install the extension
-
-1. Build or copy this repository.
-2. In Slicer: Edit → Application Settings → Modules → Additional module paths. Add each module folder: `Consensus`, `ShoulderProtocol`, `ShoulderRefine`, `MONAILabelExchange`, `ModelInstaller`. Also keep `ShoulderSegLib`, `Resources`, and `orchestrator` next to those folders, which is the source-tree layout.
-3. Restart Slicer. The modules are in category **Segmentation.Shoulder MRI**.
-
-A CMake build against a Slicer build tree is the usual Extensions Index path:
+A CMake build against a Slicer build tree is the Extensions Index path:
 
 ```bash
 mkdir build && cd build
@@ -66,16 +76,23 @@ cmake -DSlicer_DIR=/path/to/Slicer-build ..
 cmake --build . --config Release
 ```
 
-The homepage and screenshot URLs in `CMakeLists.txt` are placeholders until the public repository exists.
+## Requirements
+
+- 3D Slicer 5.12
+- For local consensus: a GPU with about 12 GB of memory, and a Python environment that already contains the model tools
+- For a computer with about 6 GB of GPU memory: remote mode and the companion server on a larger GPU
+- Orchestrator packages: numpy, nibabel, scipy, SimpleITK
+
+Models run in an external environment. Heavy packages such as PyTorch, nnU-Net, and TotalSegmentator belong there. The installer can install packages into a Python you choose, including Slicer's Python when you set that explicitly.
 
 ## Quick start
 
 1. Open **Shoulder Model Installer**. Set the external Python, the weights folder, and the server URLs. Save settings.
-2. For each model, read the licence, tick acceptance, and follow the download steps. Weights are not bundled.
-3. Open **Shoulder Consensus**. Choose an input folder of series and an output folder outside the input folder. Leave Resume on. Press **Check** to list series without inference, then **Start**. **Stop** interrupts the current model and keeps finished series.
-4. Load a finished case from the result list. Review every label.
-5. Optional: **Shoulder Refine** writes a new mask; it does not overwrite the input. **Shoulder Protocol** writes a rule report next to the mask.
-6. **MONAI Label Exchange** validates a mask and stays in dry-run until you confirm a write.
+2. For each model, read the licence, accept it, and follow the download steps. Weights are not bundled.
+3. Open **Shoulder Consensus**. Choose an input folder of series and an output folder outside the input folder and outside any MONAI Label datastore. Leave Resume on. Press **Check** to list series without inference, then **Start**.
+4. Load a finished case and review every label.
+5. Optional: **Shoulder Refine** writes a new mask. **Shoulder Protocol** writes a rule report next to the mask.
+6. **MONAI Label Exchange** stays in dry-run until you confirm a write.
 
 Command line, same pipeline:
 
@@ -84,13 +101,93 @@ export SHOULDERSEG_PYTHON=/path/to/env/bin/python
 python orchestrator/shoulder_consensus.py --input /path/to/series --output /path/to/runs --resume
 ```
 
-Settings precedence: explicit overrides, then environment variables `SHOULDERSEG_*`, then Slicer settings, then `~/.slicer_shoulder_seg/config.json`, then defaults. See [docs/en/settings.md](docs/en/settings.md).
+The default voting mode is `--unagreed flag`, matching the validated consensus v2 run.
 
-## Protocol rules
+## Label schema
 
-Protocol v3.1 is in `Resources/Protocol`. The co-authors agreed to publish that text under Apache-2.0. The Word files and published figures are not in this repository. Citations and links are in `Resources/Protocol/REFERENCES.md`. Diagrams drawn for this repository are in `Resources/Protocol/diagrams.md`.
+The written `consensus.nii.gz` uses `shoulder_master_v1`.
 
-The local no-API stage-4 path records geometry hints. Radius seeds from that path are not written as fragments. Cutoff planes H, G, A, and C are applied only when a planes file gives coordinates with status draft or approved. An unresolved plane is not invented, and that fragment stays empty. The standard for the acromion is `A_spine_transition`. Label 18 is `lateral_clavicle_20mm` (master-schema `M_20mm`) when the acromial end and the clavicle axis can be identified. Protocol primary M remains `M_morph` and is not invented.
+| Label | Name | Meaning |
+|---|---|---|
+| 0 | background | Outside every labelled structure |
+| 1 | humerus_rest | Humerus outside fragment 16. The whole humerus when fragment 16 is empty |
+| 2 | scapula_rest | Scapula outside fragments 17, 19, and 20 |
+| 3 | clavicle_rest | Clavicle medial to label 18. The whole clavicle when label 18 is empty |
+| 4 | muscle_supraspinatus | Supraspinatus |
+| 5 | muscle_infraspinatus | Infraspinatus |
+| 6 | muscle_subscapularis | Subscapularis |
+| 7 | muscle_deltoid | Deltoid |
+| 8 | muscle_biceps_brachii | Biceps brachii |
+| 9 | muscle_brachialis | Brachialis |
+| 10 | muscle_coracobrachialis | Coracobrachialis |
+| 11 | muscle_latissimus_dorsi | Latissimus dorsi |
+| 12 | muscle_pectoralis_major | Pectoralis major |
+| 13 | muscle_teres_major | Teres major |
+| 14 | muscle_teres_minor | Teres minor |
+| 15 | muscle_triceps_brachii | Triceps brachii |
+| 16 | humeral_head_to_surgical_neck | Proximal humerus to the surgical neck |
+| 17 | glenoid | Glenoid |
+| 18 | lateral_clavicle_20mm | Lateral 20 mm of the clavicle (`M_20mm`) |
+| 19 | acromion | Acromion, standard `A_spine_transition` |
+| 20 | coracoid | Coracoid |
+
+Whole-bone unions: humerus `{1,16}`, scapula `{2,17,19,20}`, clavicle `{3,18}`.
+
+Voting runs on whole bones. Fragments 16, 17, 19, and 20 are carved only when the matching cutoff is resolved. An unresolved fragment stays empty, and the parent bone stays on the rest label. Label 18 is filled when the acromial end and the clavicle axis can be identified, or when a planes file supplies a resolved M plane. Protocol primary M remains `M_morph` and is not invented.
+
+The legacy 15-label Task05 map is saved as `consensus_task05_15.nii.gz`. Converters exist both ways.
+
+## Voting rules
+
+Voting follows `task05_build_consensus_v2`.
+
+- `n` is the number of capable sources that ran and produced any voxel. An empty output is a failed model, not a vote of absence.
+- If `n >= 2`, a voxel is accepted when votes `>= max(2, ceil(n/2))`.
+- If `n == 1`, the voxel is kept and flagged `single_source`.
+- Conflicts keep the highest vote fraction. Ties use anatomical priority, bones first.
+- `--unagreed flag` is the default. A voxel with one vote among two or more capable sources is kept and marked in the single-source map. `--unagreed none` drops those voxels.
+- `--drop-single-source` removes structures that only one source supported.
+- Humerus and clavicle keep the largest component. The four cuff and deltoid muscles keep components of at least 10% of the largest. Islands below 1% are removed. The scapula is not reduced to one component.
+
+MuscleMap is excluded from `n` on non-axial series. A model that was not selected, or that did not run, is not counted.
+
+## Model weights and licences
+
+The extension code and the protocol text in this repository are Apache-2.0. That licence does not relicense the models.
+
+| Model | Role | Licence | Bundled |
+|---|---|---|---|
+| MRAnnotator Dataset002 | Bone voter | CC BY-NC 4.0 | no |
+| TotalSegmentator `total_mr` | Bone voter | Code Apache-2.0; weights downloaded by TotalSegmentator | no |
+| TotalSegmentator task 857 | Cuff and girdle voter | TotalSegmentator licence; academic form available | no |
+| ARM Lab model3 | 12 arm-muscle voter | Apache-2.0 | no |
+| MuscleMap v1.4 | Axial muscle voter | MIT, as stated by the project | no |
+| SegmentAnyBone | Optional binary check | CC BY-NC 4.0 | no |
+| nnInteractive | Refine connection | Code Apache-2.0; weights CC BY-NC-SA 4.0 | no |
+
+Non-commercial terms apply to MRAnnotator, SegmentAnyBone, nnInteractive weights, and to TotalSegmentator task 857 when the user holds the academic licence. Accept each licence in Shoulder Model Installer before download.
+
+## AI pre-label disclaimer
+
+Every consensus mask, refined mask, and remote result is an AI pre-label. `expert_verified` is always false. An expert must review and correct the mask before it is used for measurement, teaching, or model training. The software does not diagnose, does not approve a segmentation, and does not write into a MONAI Label datastore.
+
+## Protocol
+
+Protocol v3.1 text is included under Apache-2.0 with the co-authors' consent. See [NOTICE](NOTICE) and [docs/en/protocol.md](docs/en/protocol.md). Figures from papers, W-Radiology, and Radiopaedia are not included. The protocol source files remain in the language of the published protocol. The English overview is in `docs/en/protocol.md`.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/en/user-guide.md](docs/en/user-guide.md) | Module workflow |
+| [docs/en/cli.md](docs/en/cli.md) | Command-line reference |
+| [docs/en/configuration.md](docs/en/configuration.md) | Settings, environment variables, and config files |
+| [docs/en/protocol.md](docs/en/protocol.md) | Protocol v3.1 overview |
+| [docs/en/monai-label.md](docs/en/monai-label.md) | MONAI Label companion |
+| [docs/en/developer.md](docs/en/developer.md) | Layout, tests, and release archives |
+| [docs/en/licences.md](docs/en/licences.md) | Licence table |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
 
 ## Tests
 
@@ -100,10 +197,12 @@ python -m pytest Testing/Python -q
 
 Tests use synthetic phantoms only. Do not add patient images, DICOM files, or masks from real studies.
 
-## Still needed before an Extensions Index submission
-
-See [docs/en/extensions-index.md](docs/en/extensions-index.md).
-
 ## Citation
 
-Cite the model papers listed in [NOTICE](NOTICE). Cite 3D Slicer and MONAI Label when you use them.
+If you use this software, cite it with [CITATION.cff](CITATION.cff):
+
+Zhilyakov A. SlicerShoulderSeg: consensus AI pre-labelling of shoulder MRI in 3D Slicer. Version 0.2.1. 2026. https://github.com/DrAndrey75/SlicerShoulderSeg
+
+Cite the model papers listed in [NOTICE](NOTICE). Cite 3D Slicer and MONAI Label when you use them. No separate methods paper for this extension is published yet.
+
+Fedorov A. et al. 3D Slicer as an image computing platform for the Quantitative Imaging Network. Magnetic Resonance Imaging. 2012. https://doi.org/10.1016/j.mri.2012.05.001

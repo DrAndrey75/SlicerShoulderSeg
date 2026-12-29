@@ -1,25 +1,62 @@
-# Extensions Index checklist
+# Extensions Index submission
 
-This repository is prepared for a later submission. It is not submitted.
+Slicer main and the ExtensionsIndex `main` branch use a JSON catalog entry, not a `.s4ext` file. The catalog file is named after the extension: `SlicerShoulderSeg.json`.
 
-Done in this tree:
+## Catalog entry
 
-- Top-level `CMakeLists.txt` with extension metadata
-- Scripted modules with contributors, help, and acknowledgement
-- Apache-2.0 `LICENSE`
-- README with install, quick start, and the pre-label warning
-- Icon and screenshot placeholders that contain no patient data
-- Unit tests on synthetic phantoms
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/Slicer/Slicer/main/Schemas/slicer-extension-catalog-entry-schema-v1.0.1.json#",
+  "build_dependencies": [],
+  "build_subdirectory": ".",
+  "category": "Segmentation",
+  "scm_revision": "main",
+  "scm_url": "https://github.com/DrAndrey75/SlicerShoulderSeg.git",
+  "tier": 1
+}
+```
 
-Still required before submission:
+`build_dependencies` is empty because `EXTENSION_DEPENDS` is `NA`. The category matches `CMakeLists.txt`.
 
-1. Publish a public source repository. The current draft repository is private and still has a placeholder name.
-2. Replace the placeholder homepage, icon URL, and screenshot URLs in `CMakeLists.txt` with the public raw URLs.
-3. Replace screenshot placeholders with real Slicer captures that show the modules and no patient data.
-4. Choose the maintainer name and contact that the Extensions Index entry will show.
-5. Build the extension against Slicer 5.12 and confirm the packaged module load, not only the source-tree import.
-6. Add the `.s4ext` file in a fork of the Extensions Index, pointing at the public repository and a release revision.
-7. Protocol v3.1 text is published under Apache-2.0 with co-author consent. Figures from papers, W-Radiology, and Radiopaedia stay excluded.
-8. Confirm the ARM Lab dataset folder name that users actually install (`Dataset795` versus the public `model3` archive).
-9. Run one real series on a machine that holds the accepted model weights. This repository's tests do not run the neural networks.
-10. Decide whether non-commercial model licences are acceptable for the intended users. The extension can be Apache-2.0 while those weights stay non-commercial, but the README must keep that warning.
+## Naming
+
+The Extensions Index pull-request checklist says:
+
+- The extension name should not start with `Slicer`, unless the extension is a bridge to another tool or library.
+- The repository name should be `Slicer` + extension name.
+
+This repository is named `SlicerShoulderSeg`, which matches the requested public repository. The CMake project name, and therefore the catalog file name, is also `SlicerShoulderSeg`.
+
+If the Index asks for a catalog name that does not start with `Slicer`, the matching pair is:
+
+- extension name: `ShoulderSeg`
+- repository name: `SlicerShoulderSeg`
+
+That rename is not applied in this release. The repository name `SlicerShoulderSeg` is the name requested for the public source.
+
+## Checklist status
+
+Prepared in this repository:
+
+- Public homepage URL and raw icon and screenshot URLs
+- Apache-2.0 `LICENSE` and `LICENSE.txt`
+- README with the extension name, a short description, screenshots, and one sentence per module
+- No publication link yet
+- Tier 1, because a cross-platform Extensions Index build and Sample Data registration are not part of this release
+
+Still done on GitHub by the repository owner, if not already done:
+
+- Add the topic `3d-slicer-extension`
+- Hide unused Wiki, Projects, and Discussions if those features are unused
+
+## Pull request
+
+Target: https://github.com/Slicer/ExtensionsIndex, base branch `main`.
+
+Title:
+
+```
+Add SlicerShoulderSeg
+```
+
+The draft body is in [extensions-index-pr.md](extensions-index-pr.md).

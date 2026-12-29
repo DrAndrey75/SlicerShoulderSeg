@@ -11,7 +11,7 @@
 1. Установите 3D Slicer 5.12.
 2. Откройте Edit → Application Settings → Modules и добавьте пути к папкам модулей: `Consensus`, `ShoulderProtocol`, `ShoulderRefine`, `MONAILabelExchange`, `ModelInstaller`.
 3. Рядом должны лежать `ShoulderSegLib`, `Resources` и `orchestrator`.
-4. Перезапустите Slicer. Модули находятся в категории **Segmentation.Shoulder MRI**.
+4. Перезапустите Slicer. Модули находятся в категории **Segmentation**.
 
 Для локального консенсуса нужна видеокарта примерно на 12 ГБ и отдельное окружение Python с программами моделей. Если на компьютере около 6 ГБ видеопамяти, включите удалённый режим и запустите сервер из папки `monailabel/` на машине с большей видеокартой.
 

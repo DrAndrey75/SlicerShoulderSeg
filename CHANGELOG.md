@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to SlicerShoulderSeg are recorded here. The format follows Keep a Changelog. Versions follow the extension version in `ShoulderSegLib/version.py`.
+
+## 0.2.1 — 2026-12-29
+
+Public release of the scripted 3D Slicer extension and the MONAI Label companion.
+
+### Fixed
+
+- The datastore guard resolves symlinks and refuses an output folder that is, sits inside, or contains a MONAI Label datastore, including `labels/original`, `labels/final`, and `datastore*.json`.
+- The default voting mode is `--unagreed flag`, matching the validated consensus v2 run.
+- `--config` selects the JSON settings file and overrides `SHOULDERSEG_CONFIG`.
+- NIfTI-only discovery skips GDCM unless a folder actually contains DICOM.
+- `split_report.json` records the resolved side fields.
+- Label 18 (`lateral_clavicle_20mm`) is filled when the acromial end and the clavicle axis resolve.
+
+### Added
+
+- English user, CLI, configuration, protocol, companion, and developer documentation.
+- Real Slicer 5.12 screenshots of the Consensus module, a synthetic phantom overlay, and the Protocol module.
+- `CITATION.cff`, `CONTRIBUTING.md`, and `LICENSE.txt`.
+
+### Notes
+
+- Outputs remain AI pre-labels. `expert_verified` is always false.
+- Model weights are not bundled.
+- Tests use synthetic phantoms only.
+
+## 0.2.0 — 2026-12-29
+
+- `shoulder_master_v1` became the primary 20-label output.
+- Voting stayed on whole bones. Fragments 16–20 are carved only when a cutoff is resolved.
+- Protocol v3.1 text was published under Apache-2.0 with co-author consent. Published figures stayed excluded.
+
+## 0.1.0 — 2026-12-29
+
+- Initial scripted modules: Shoulder Consensus, Shoulder Protocol, Shoulder Refine, MONAI Label Exchange, and Shoulder Model Installer.
