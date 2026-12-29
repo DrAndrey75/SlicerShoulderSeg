@@ -1,2 +1,2 @@
-__version__ = "0.2.1"
-TOOL_VERSION = "SlicerShoulderSeg 0.2.1"
+__version__ = "0.2.2"
+TOOL_VERSION = "SlicerShoulderSeg 0.2.2"

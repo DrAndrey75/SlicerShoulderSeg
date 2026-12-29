@@ -17,6 +17,7 @@ INCLUDE = [
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "CITATION.cff",
+    ".zenodo.json",
     "TESTING_ON_SERVER.md",
     "SlicerShoulderSeg.png",
     "Screenshots",
@@ -63,7 +64,7 @@ def iter_files():
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--version", default="0.2.1")
+    parser.add_argument("--version", default="0.2.2")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     prefix = f"SlicerShoulderSeg-{args.version}"

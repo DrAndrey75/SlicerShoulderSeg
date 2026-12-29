@@ -37,7 +37,7 @@ class ModelInstaller(ScriptedLoadableModule):
         parent.title = "Shoulder Model Installer"
         parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
+        parent.contributors = ["Andrey Zhilyakov"]
         parent.helpText = (
             "Weights are not bundled. Accept each model licence before download. "
             "MRAnnotator and SegmentAnyBone are CC BY-NC 4.0. nnInteractive weights are CC BY-NC-SA 4.0. "

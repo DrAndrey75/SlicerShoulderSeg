@@ -2,6 +2,10 @@
 
 All notable changes to SlicerShoulderSeg are recorded here. The format follows Keep a Changelog. Versions follow the extension version in `ShoulderSegLib/version.py`.
 
+## 0.2.2 — 2026-12-29
+
+Metadata: removed affiliation; added Zenodo metadata.
+
 ## 0.2.1 — 2026-12-29
 
 Public release of the scripted 3D Slicer extension and the MONAI Label companion.

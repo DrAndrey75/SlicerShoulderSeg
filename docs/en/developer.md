@@ -19,7 +19,7 @@ The installed layout places `ShoulderSegLib` next to `SlicerShoulderSegResources
 
 ## Version
 
-`ShoulderSegLib/version.py` holds `__version__`. The current release is 0.2.1.
+`ShoulderSegLib/version.py` holds `__version__`. The current version is 0.2.2.
 
 ## Tests
 
@@ -40,7 +40,7 @@ The smoke script must call `slicer.app.quit()`.
 ## Release archive
 
 ```bash
-python scripts/make_release_archive.py --out-dir /tmp/slicer-shoulder-seg-release --version 0.2.1
+python scripts/make_release_archive.py --out-dir /tmp/slicer-shoulder-seg-release --version 0.2.2
 ```
 
 The archive contains the scripted extension, documentation, and screenshots. It does not contain weights, patient data, or a CMake build.
@@ -51,7 +51,7 @@ The archive contains the scripted extension, documentation, and screenshots. It 
 
 - homepage `https://github.com/DrAndrey75/SlicerShoulderSeg`
 - category `Segmentation`
-- contributor `Andrey Zhilyakov (Ural State Medical University)`
+- contributor `Andrey Zhilyakov`
 - icon and screenshot URLs on `raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/`
 
 Maintainer: GitHub `@DrAndrey75`.

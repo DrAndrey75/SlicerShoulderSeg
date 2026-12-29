@@ -19,7 +19,7 @@ Adds SlicerShoulderSeg, a Tier 1 3D Slicer extension for consensus AI pre-labell
 - `scm_revision`: `main`
 - Category: Segmentation
 - Maintainer: @DrAndrey75
-- Contributor: Andrey Zhilyakov (Ural State Medical University)
+- Contributor: Andrey Zhilyakov
 - Licence: Apache-2.0
 
 The extension builds consensus pre-labels of shoulder bones and muscles, checks masks against protocol v3.1, and exchanges reviewed masks with MONAI Label. Every output is an AI pre-label and requires expert review. Model weights are not bundled. Several optional models are non-commercial, and the installer asks the user to accept each model licence before download.

@@ -6,7 +6,7 @@ SlicerShoulderSeg is a 3D Slicer extension that builds consensus AI pre-labels o
 
 - Homepage and source: https://github.com/DrAndrey75/SlicerShoulderSeg
 - Maintainer: GitHub [@DrAndrey75](https://github.com/DrAndrey75)
-- Contributor: Andrey Zhilyakov (Ural State Medical University)
+- Contributor: Andrey Zhilyakov
 - Licence of this repository: Apache-2.0. See [LICENSE.txt](LICENSE.txt).
 - Model weights are not included. Several models are non-commercial. See [NOTICE](NOTICE) and [docs/en/licences.md](docs/en/licences.md).
 
@@ -201,7 +201,7 @@ Tests use synthetic phantoms only. Do not add patient images, DICOM files, or ma
 
 If you use this software, cite it with [CITATION.cff](CITATION.cff):
 
-Zhilyakov A. SlicerShoulderSeg: consensus AI pre-labelling of shoulder MRI in 3D Slicer. Version 0.2.1. 2026. https://github.com/DrAndrey75/SlicerShoulderSeg
+Zhilyakov A. SlicerShoulderSeg: consensus AI pre-labelling of shoulder MRI in 3D Slicer. Version 0.2.2. 2026. https://github.com/DrAndrey75/SlicerShoulderSeg
 
 Cite the model papers listed in [NOTICE](NOTICE). Cite 3D Slicer and MONAI Label when you use them. No separate methods paper for this extension is published yet.
 

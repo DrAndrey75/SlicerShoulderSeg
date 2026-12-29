@@ -45,7 +45,7 @@ class ShoulderRefine(ScriptedLoadableModule):
         parent.title = "Shoulder Refine"
         parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
+        parent.contributors = ["Andrey Zhilyakov"]
         parent.helpText = (
             "Stage-3 bone healing and the conservative muscle corrector. "
             "Results remain AI-assisted and need expert review. "

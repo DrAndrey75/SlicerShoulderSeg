@@ -37,7 +37,7 @@ class MONAILabelExchange(ScriptedLoadableModule):
         parent.title = "MONAI Label Exchange"
         parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
+        parent.contributors = ["Andrey Zhilyakov"]
         parent.helpText = (
             "Check a mask against its image (shape, affine, labels 0..20) and push or pull it. "
             "Writes happen only after you confirm. Dry-run is the default."

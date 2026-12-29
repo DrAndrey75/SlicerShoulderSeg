@@ -6,7 +6,7 @@ project(SlicerShoulderSeg)
 # Extension meta-information
 set(EXTENSION_HOMEPAGE "https://github.com/DrAndrey75/SlicerShoulderSeg")
 set(EXTENSION_CATEGORY "Segmentation")
-set(EXTENSION_CONTRIBUTORS "Andrey Zhilyakov (Ural State Medical University)")
+set(EXTENSION_CONTRIBUTORS "Andrey Zhilyakov")
 set(EXTENSION_DESCRIPTION "Shoulder MRI consensus pre-labelling (shoulder_master_v1, labels 0..20), protocol v3.1 rule checks, stage-3 refinement, and MONAI Label exchange. Outputs are AI pre-labels and require expert review.")
 set(EXTENSION_ICONURL "https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/SlicerShoulderSeg.png")
 set(EXTENSION_SCREENSHOTURLS "https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/consensus_module.png https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/phantom_segmentation_overlay.png https://raw.githubusercontent.com/DrAndrey75/SlicerShoulderSeg/main/Screenshots/protocol_module.png")

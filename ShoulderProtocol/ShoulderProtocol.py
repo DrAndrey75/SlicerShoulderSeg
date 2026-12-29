@@ -49,7 +49,7 @@ class ShoulderProtocol(ScriptedLoadableModule):
         parent.title = "Shoulder Protocol"
         parent.categories = ["Segmentation"]
         parent.dependencies = []
-        parent.contributors = ["Andrey Zhilyakov (Ural State Medical University)"]
+        parent.contributors = ["Andrey Zhilyakov"]
         parent.helpText = (
             "Browse protocol v3.1 and run automatic geometry and label checks. "
             "The report lists violated rules. It does not replace expert review. "

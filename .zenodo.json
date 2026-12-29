@@ -1,0 +1,17 @@
+{
+  "title": "SlicerShoulderSeg",
+  "upload_type": "software",
+  "description": "SlicerShoulderSeg is a 3D Slicer extension that builds consensus AI pre-labels of shoulder MRI bones and muscles, checks those masks against protocol v3.1, and exchanges reviewed masks with MONAI Label.",
+  "creators": [
+    {
+      "name": "Zhilyakov, Andrey"
+    }
+  ],
+  "license": "Apache-2.0",
+  "keywords": [
+    "3D Slicer",
+    "shoulder MRI",
+    "segmentation",
+    "MONAI Label"
+  ]
+}
