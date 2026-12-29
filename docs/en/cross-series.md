@@ -15,7 +15,9 @@ If DICOM Frame of Reference UIDs differ inside one study and side, the CLI stops
 - After a transform is applied, the series or bone is reverted to identity and flagged `registration_rejected_worse` if bone Dice versus the reference decreases or the median surface distance increases.
 - A clavicle rotation above 6 degrees uses the scapula transform, or translation only.
 - Muscles use the same series transform: joint all-bone rigid ICP, otherwise scapula, otherwise humerus. The joint rotation is limited to 15 degrees.
-- Shared cutting planes are draft geometry from the best series of each plane, in the order coronal, sagittal, axial. They are not approved protocol cutoffs. Each series keeps its own bone outline.
+- Shared cutting planes are draft geometry from the best series of each plane, in the order coronal, sagittal, axial. They are not approved protocol cutoffs. A plane is estimated on the source series, mapped into the reference frame with that bone's source transform, then mapped into each target series with the inverse of that bone's target transform.
+- Label 18 is carved on each series from its own clavicle: 20 mm from the lateral end along that clavicle's axis. The shared M plane is used only for an orientation and consistency check.
+- A shared or supplied cut is rejected when it assigns 0% of the parent bone, or more than 60% of the clavicle, 90% of the humerus, 40% of the scapula for G or A, or 30% of the scapula for C. A rejected M cut falls back to the per-series 20 mm carve. The report flags `shared_cut_rejected`.
 - Muscles are voted on a 1 mm RAS grid, or 1.5 mm when the grid would exceed 35 million voxels.
 - A muscle that the per-series consensus contained is not deleted. The report then flags `muscle_retained_unagreed`.
 

@@ -173,6 +173,47 @@ def test_clavicle_only_shift_does_not_move_the_series(tmp_path):
         assert clavicle_record.get("model") != "identity"
 
 
+def _clavicle_series(shift_y: int = 0):
+    shape = (40, 110, 24)
+    labels = np.zeros(shape, np.uint8)
+    labels[18:22, 8:78, 10:14] = 3
+    labels[16:28, 2:10, 6:18] = 2
+    labels[20:28, 20:30, 8:16] = 1
+    if shift_y:
+        clavicle = labels == 3
+        labels[clavicle] = 0
+        labels[:, shift_y:, :][clavicle[:, :-shift_y, :]] = 3
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    image = np.zeros(shape, np.float32)
+    image[labels > 0] = 180
+    return nib.Nifti1Image(image, affine), nib.Nifti1Image(labels, affine), labels
+
+
+def test_shifted_clavicle_keeps_a_lateral_20mm_fragment(tmp_path):
+    ref_image, ref_labels, ref_arr = _clavicle_series(0)
+    mov_image, mov_labels, mov_arr = _clavicle_series(20)
+    report = harmonise_study(
+        [
+            _item("ref_T1_Cor", ref_image, ref_labels, tmp_path / "shift_ref.nii.gz"),
+            _item("mov_PD_Ax", mov_image, mov_labels, tmp_path / "shift_mov.nii.gz"),
+        ],
+        tmp_path / "shift",
+    )
+    for case, original in (("ref_T1_Cor", ref_arr), ("mov_PD_Ax", mov_arr)):
+        harmonised = np.asarray(nib.load(str(tmp_path / "shift" / case / "harmonised.nii.gz")).dataobj)
+        clavicle = np.isin(original, (3, 18))
+        lateral = harmonised == 18
+        rest = harmonised == 3
+        assert lateral.any(), case
+        assert rest.any(), case
+        assert int(lateral.sum()) < int(clavicle.sum())
+        assert int(lateral.sum()) <= 0.6 * int(clavicle.sum())
+        assert np.array_equal(lateral | rest, clavicle)
+        # The lateral fragment stays at the end nearer the scapula of that series.
+        assert np.argwhere(lateral)[:, 1].mean() < np.argwhere(rest)[:, 1].mean()
+        assert report["series"][case]["split"]["fragments"]["M"]["reason"] == "carved"
+
+
 def test_manifest_groups_left_and_right(tmp_path):
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case,study,side\nseries_a,visit1,L\nseries_b,visit1,R\n", encoding="utf-8")

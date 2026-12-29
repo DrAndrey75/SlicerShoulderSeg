@@ -41,6 +41,15 @@ PRIMARY_VARIANT = {
     "M": "M_20mm",
 }
 SCAPULA_PLANES = ("G", "C", "A")
+# A shared or supplied cut is rejected when it takes none of the parent bone,
+# or more than this fraction of it. Label 18 uses the existing 60% clavicle guard.
+SHARED_CUT_MAX_FRACTION = {
+    "H": 0.90,
+    "G": 0.40,
+    "A": 0.40,
+    "C": 0.30,
+    "M": 0.60,
+}
 
 
 def load_planes(path: Path | None) -> dict[str, Any]:
@@ -208,7 +217,17 @@ def split_to_master(
                 entry["reason"] = "parent bone absent"
             report["fragments"][name] = entry
             continue
-        kept_masks[name] = cut_mask(parent, affine, plane)
+        kept = cut_mask(parent, affine, plane)
+        fraction = float(kept.sum()) / float(max(int(parent.sum()), 1))
+        limit = SHARED_CUT_MAX_FRACTION[name]
+        if kept.sum() == 0 or fraction > limit:
+            entry["reason"] = "shared_cut_rejected"
+            entry["status"] = "cutoff_unresolved"
+            entry["fraction"] = round(fraction, 3)
+            report["fragments"][name] = entry
+            report.setdefault("flags", []).append("shared_cut_rejected")
+            continue
+        kept_masks[name] = kept
         entry.update({"status": plane.status, "reason": "carved", "plane_status": plane.status})
         report["fragments"][name] = entry
 
@@ -244,33 +263,48 @@ def split_to_master(
     clav = out == 3
     scap = np.isin(out, (2, 17, 19, 20))
     supplied = planes.get("M")
+    use_supplied = False
     if supplied:
         plane, reason = _resolve_plane("M", supplied)
         if plane is None or not clav.any():
             m_entry["reason"] = reason if plane is None else "parent bone absent"
         else:
             lateral = cut_mask(clav, affine, plane)
-            out[lateral] = 18
-            m_entry.update({"status": plane.status, "reason": "carved", "voxels": int(lateral.sum())})
-    elif not clav.any():
-        m_entry["reason"] = "parent bone absent"
-    else:
-        carved, reason = _carve_m20(clav, scap, affine)
-        if carved is None:
-            m_entry["reason"] = reason
+            fraction = float(lateral.sum()) / float(max(int(clav.sum()), 1))
+            if lateral.sum() == 0 or fraction > SHARED_CUT_MAX_FRACTION["M"]:
+                m_entry["shared_cut_rejected"] = True
+                m_entry["fraction"] = round(fraction, 3)
+                report.setdefault("flags", []).append("shared_cut_rejected")
+            else:
+                out[lateral] = 18
+                m_entry.update({"status": plane.status, "reason": "carved", "voxels": int(lateral.sum())})
+                use_supplied = True
+    if not use_supplied and (not supplied or m_entry.get("shared_cut_rejected")):
+        if not clav.any():
+            m_entry["reason"] = "parent bone absent"
         else:
-            lateral, plane, length = carved
-            out[lateral] = 18
-            m_entry.update(
-                {
-                    "status": "draft",
-                    "reason": "carved",
-                    "voxels": int(lateral.sum()),
-                    "clavicle_length_mm": round(length, 1),
-                    "point_mm": [round(float(x), 2) for x in plane.point_mm],
-                    "normal": [round(float(x), 4) for x in plane.normal],
-                }
-            )
+            carved, reason = _carve_m20(clav, scap, affine)
+            if carved is None:
+                if not m_entry.get("shared_cut_rejected"):
+                    m_entry["reason"] = reason
+                else:
+                    m_entry["reason"] = "shared_cut_rejected"
+                    m_entry["fallback"] = reason
+            else:
+                lateral, plane, length = carved
+                out[lateral] = 18
+                m_entry.update(
+                    {
+                        "status": "draft",
+                        "reason": "carved",
+                        "voxels": int(lateral.sum()),
+                        "clavicle_length_mm": round(length, 1),
+                        "point_mm": [round(float(x), 2) for x in plane.point_mm],
+                        "normal": [round(float(x), 4) for x in plane.normal],
+                    }
+                )
+                if m_entry.get("shared_cut_rejected"):
+                    m_entry["fallback"] = "per-series M_20mm"
     report["fragments"]["M"] = m_entry
     report["unresolved"] = [
         name for name, item in report["fragments"].items() if item.get("reason") != "carved"

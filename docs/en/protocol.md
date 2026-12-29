@@ -42,7 +42,7 @@ A voxel stays in the fragment when `(x - p) · n >= 0`. An unresolved plane is n
 | C | coracoid | working rule `C_two_point_axis` |
 | M | lateral clavicle | protocol primary M remains `M_morph` and is not invented |
 
-On the master schema, label 18 is `lateral_clavicle_20mm` (`M_20mm`): the lateral 20 mm from the acromial end along the clavicle axis, and only when that end and the axis can be identified. A resolved M plane in a planes file is used instead. Medial to that limit the clavicle stays on label 3.
+On the master schema, label 18 is `lateral_clavicle_20mm` (`M_20mm`): the lateral 20 mm from the acromial end along the clavicle axis, and only when that end and the axis can be identified. A resolved M plane in a planes file is used instead, unless that plane assigns 0% or more than 60% of the clavicle to label 18. In that case the plane is rejected and the per-series 20 mm carve is used. Medial to that limit the clavicle stays on label 3. Cross-series harmonisation uses the per-series 20 mm carve for label 18.
 
 Trial variants named by the protocol, including `C_3pt` and `M_10mm`, are not the working standards of this release.
 

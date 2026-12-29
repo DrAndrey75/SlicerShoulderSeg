@@ -108,6 +108,7 @@ def test_prompt_uses_protocol_schema_and_respects_limit():
     assert "SKILL.md" in prompt
     assert '"edits"' in prompt
     assert "fill_holes" in prompt
+    assert "to_label" in prompt
     assert len(prompt) <= 5000
 
 
@@ -115,6 +116,42 @@ def test_unknown_operation_is_rejected():
     accepted, rejected = parse_edits({"edits": [{"op": "remove_component", "label": 4}, {"op": "invent_voxels"}]})
     assert accepted[0]["op"] == "remove_component"
     assert rejected
+
+
+def test_parse_normalises_aliases_and_names_missing_fields():
+    accepted, rejected = parse_edits({"edits": [{"op": "fill_holes", "componentLabel": 4}]})
+    assert accepted[0]["label"] == 4
+    accepted, rejected = parse_edits(
+        {"edits": [{"op": "relabel_component", "label_id": "supraspinatus", "new_label": "infraspinatus"}]}
+    )
+    assert accepted[0]["label"] == "supraspinatus"
+    assert accepted[0]["to_label"] == "infraspinatus"
+    _accepted, rejected = parse_edits({"edits": [{"op": "remove_component"}]})
+    assert rejected[0]["reason"] == "missing field label"
+    _accepted, rejected = parse_edits({"edits": [{"op": "relabel_component", "label": 4}]})
+    assert rejected[0]["reason"] == "missing field to_label"
+
+
+def test_all_rejected_edits_set_no_valid_edits(tmp_path):
+    STATE.requests = []
+    STATE.reply = {"edits": [{"op": "remove_component"}, {"op": "paint_everything", "label": 1}]}
+    STATE.replies = None
+    server = _serve()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        src = _mask(tmp_path)
+        dest = tmp_path / "rejected.nii.gz"
+        report = refine_mask(src, dest, dry_run=True, settings=_settings(base, "openai"))
+        assert report["accepted"] == []
+        assert report["no_valid_edits"] is True
+        reasons = [item["reason"] for item in report["rejected_before_apply"]]
+        assert "missing field label" in reasons
+        text = Path(report["report"]).read_text(encoding="utf-8")
+        assert "no valid edits" in text
+        assert "int() argument" not in text
+    finally:
+        server.shutdown()
+        STATE.reply = VALID_EDITS
 
 
 def test_parse_accepts_common_variants():

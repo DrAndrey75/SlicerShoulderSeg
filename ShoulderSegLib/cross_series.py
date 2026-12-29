@@ -380,19 +380,32 @@ def _master_to_whole(labels: np.ndarray) -> np.ndarray:
     return out
 
 
-def _plane_in_series(plane: dict, rotation: np.ndarray, translation: np.ndarray) -> dict:
-    """Map a reference-frame plane into the series frame. Transform maps series to reference."""
+def _map_plane(plane: dict, rotation: np.ndarray, translation: np.ndarray) -> dict:
+    """Apply p' = R @ p + t to a plane point and normal."""
     point = np.asarray(plane["point_mm"], float)
     normal = np.asarray(plane["normal"], float)
-    inverse_r = rotation.T
-    series_point = inverse_r @ (point - translation)
-    series_normal = inverse_r @ normal
+    mapped_point = rotation @ point + translation
+    mapped_normal = rotation @ normal
     return {
-        "status": "draft",
+        "status": plane.get("status", "draft"),
         "variant": plane["variant"],
-        "point_mm": [float(v) for v in series_point],
-        "normal": [float(v) for v in series_normal],
+        "point_mm": [float(v) for v in mapped_point],
+        "normal": [float(v) for v in mapped_normal],
+        "source_plane": plane.get("source_plane"),
+        "source_case": plane.get("source_case"),
     }
+
+
+def _plane_to_reference(plane: dict, rotation: np.ndarray, translation: np.ndarray) -> dict:
+    """Map a source-series plane into the reference frame. Transform maps source to reference."""
+    return _map_plane(plane, rotation, translation)
+
+
+def _plane_in_series(plane: dict, rotation: np.ndarray, translation: np.ndarray) -> dict:
+    """Map a reference-frame plane into the series frame. Transform maps series to reference."""
+    inverse_r = rotation.T
+    inverse_t = -inverse_r @ translation
+    return _map_plane(plane, inverse_r, inverse_t)
 
 
 def shared_planes(series_by_plane: dict[str, dict]) -> tuple[dict[str, dict], list[str]]:
@@ -646,7 +659,8 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
         item["flags"] = sorted(set(flags))
         transforms[item["case"]] = item["bone_transform"]
 
-    # Shared planes from the best series of each plane, bones mapped into the reference frame.
+    # Estimate shared planes on each source series' own grid, then map them into
+    # the reference frame with that bone's source transform.
     by_plane = {}
     for token in PLANE_ORDER:
         candidates = [item for item in series if item.get("plane") == token and not item.get("empty")]
@@ -654,8 +668,6 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             continue
         best = sorted(candidates, key=lambda item: item["bone_voxels"], reverse=True)[0]
         whole = _master_to_whole(best["labels_arr"])
-        # Place each bone with its own transform. The series transform is not taken from the clavicle.
-        whole_ref = resample_labels_per_bone(best, whole, ref_shape, ref_affine, registered=best["case"] != reference["case"]).astype(np.uint8)
         by_plane[token] = {
             "case": best["case"],
             "whole_ref": whole,
@@ -663,32 +675,68 @@ def harmonise_study(series: list[dict], output_dir: Path) -> dict[str, Any]:
             "clavicle_ref": whole == 3,
             "scapula_ref": whole == 2,
         }
-        # Geometry hints expect the series' own grid. Shared planes are then already in that series RAS
-        # only when the series is the reference. For a non-reference best series, estimate planes on the
-        # reference grid instead.
-        if best["case"] != reference["case"]:
-            by_plane[token]["whole_ref"] = whole_ref
-            by_plane[token]["ref_affine"] = ref_affine
-            by_plane[token]["clavicle_ref"] = whole_ref == 3
-            by_plane[token]["scapula_ref"] = whole_ref == 2
     planes, plane_flags = shared_planes(by_plane)
+    series_by_case = {item["case"]: item for item in series}
+    for name, plane in list(planes.items()):
+        source = series_by_case.get(plane.get("source_case"))
+        if source is None or source["case"] == reference["case"]:
+            plane["frame"] = "reference"
+            continue
+        bone = PLANE_BONE.get(name)
+        rotation, translation = _bone_transform_for(source, bone) if bone else _transform_of(source.get("bone_transform") or IDENTITY_TRANSFORM)
+        mapped = _plane_to_reference(plane, rotation, translation)
+        mapped["frame"] = "reference"
+        mapped["note"] = plane.get("note")
+        planes[name] = mapped
     report["shared_planes"] = planes
     report["flags"].extend(plane_flags)
 
-    # Apply shared planes to each series' own bone outline.
+    # Apply shared H/G/A/C planes to each series' own bone outline.
+    # Label 18 is carved on each series from its own clavicle tip and axis.
+    # The shared M plane is kept for the orientation check only.
     harmonised_bones = {}
     for item in series:
         series_planes = {}
         for name, plane in planes.items():
+            if name == "M":
+                continue
             bone = PLANE_BONE.get(name)
             rotation, translation = _bone_transform_for(item, bone) if bone else _transform_of(item["bone_transform"])
             series_planes[name] = _plane_in_series(plane, rotation, translation)
         whole = _master_to_whole(item["labels_arr"])
-        if item["empty"] or not planes:
+        if item["empty"]:
             master = item["labels_arr"].copy()
-            split_report = {"status": "unchanged", "reason": "empty mask or no shared plane"}
+            split_report = {"status": "unchanged", "reason": "empty mask"}
         else:
             master, split_report = split_to_master(whole, item["image"].affine, series_planes)
+            if "M" in planes:
+                rotation, translation = _bone_transform_for(item, "clavicle")
+                shared_m = _plane_in_series(planes["M"], rotation, translation)
+                local = (split_report.get("fragments") or {}).get("M") or {}
+                clavicle = np.isin(item["labels_arr"], (3, 18))
+                if clavicle.any():
+                    from .bone_split import SHARED_CUT_MAX_FRACTION
+                    from .cutoffs import cut_mask, plane_from_dict
+
+                    try:
+                        plane = plane_from_dict("M", shared_m)
+                        lateral = cut_mask(clavicle, item["image"].affine, plane)
+                        fraction = float(lateral.sum()) / float(clavicle.sum())
+                    except ValueError:
+                        fraction = None
+                    if fraction is None or fraction == 0.0 or fraction > SHARED_CUT_MAX_FRACTION["M"]:
+                        item["flags"].append("shared_cut_rejected")
+                    local_normal = local.get("normal")
+                    if local_normal is not None:
+                        shared_normal = np.asarray(shared_m["normal"], float)
+                        local_vec = np.asarray(local_normal, float)
+                        denom = float(np.linalg.norm(shared_normal) * np.linalg.norm(local_vec))
+                        if denom > 1e-8:
+                            cosine = abs(float(np.dot(shared_normal, local_vec) / denom))
+                            if cosine < 0.90:
+                                item["flags"].append("shared_m_orientation_mismatch")
+        if split_report.get("flags"):
+            item["flags"].extend(split_report["flags"])
         harmonised_bones[item["case"]] = master
         item["split"] = {
             "unresolved": split_report.get("unresolved"),

@@ -65,7 +65,13 @@ EDIT_SCHEMA = {
         "notes": {"type": "string"},
     },
 }
-EDIT_EXAMPLE = {"edits": [{"op": "fill_holes", "label": "supraspinatus"}], "notes": "fill enclosed holes only"}
+EDIT_EXAMPLE = {
+    "edits": [
+        {"op": "fill_holes", "label": "supraspinatus"},
+        {"op": "relabel_component", "label": "supraspinatus", "to_label": "infraspinatus", "component": 2},
+    ],
+    "notes": "use label and to_label",
+}
 PROVIDERS = {
     "openai": {
         "label": "OpenAI",
@@ -248,13 +254,63 @@ def build_system_prompt(max_chars: int | None = None) -> str:
     return "".join(parts)[:limit]
 
 
+LABEL_ALIASES = ("label", "componentLabel", "label_id", "labelId")
+TO_LABEL_ALIASES = ("to_label", "newName", "new_label", "to")
+REQUIRED_FIELDS = {
+    "remove_component": ("label",),
+    "relabel_component": ("label", "to_label"),
+    "fill_holes": ("label",),
+    "restrict_to_cutoff": ("label", "plane"),
+    "grow_into_label_within_mm": ("label", "distance_mm"),
+    "flag_for_review": (),
+}
+
+
 def _label_id(value: Any) -> int:
+    if value is None or value == "":
+        raise ValueError("missing field label")
     if isinstance(value, str) and value in LABEL_BY_NAME:
         return int(LABEL_BY_NAME[value])
-    number = int(value)
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"unknown label {value}") from exc
     if number not in NAME_BY_LABEL:
         raise ValueError(f"unknown label {value}")
     return number
+
+
+def normalise_edit(item: dict) -> dict:
+    """Copy common small-model field names onto the canonical edit keys."""
+    edit = dict(item)
+    if edit.get("label") in (None, ""):
+        for key in LABEL_ALIASES:
+            if edit.get(key) not in (None, ""):
+                edit["label"] = edit[key]
+                break
+    if edit.get("to_label") in (None, ""):
+        for key in TO_LABEL_ALIASES:
+            if edit.get(key) not in (None, ""):
+                edit["to_label"] = edit[key]
+                break
+    return edit
+
+
+def _missing_field(edit: dict) -> str | None:
+    for field in REQUIRED_FIELDS.get(edit.get("op"), ()):
+        if edit.get(field) in (None, ""):
+            return f"missing field {field}"
+    return None
+
+
+def _clear_reason(exc: Exception) -> str:
+    if isinstance(exc, ValueError):
+        return str(exc)
+    if isinstance(exc, KeyError):
+        return f"missing field {exc.args[0]}"
+    if isinstance(exc, TypeError):
+        return "invalid edit field"
+    return "edit could not be applied"
 
 
 def summarise_mask(
@@ -395,7 +451,12 @@ def parse_edits(payload: Any) -> tuple[list[dict], list[dict]]:
         if not isinstance(item, dict) or item.get("op") not in ALLOWED_OPS:
             rejected.append({"edit": item, "reason": "unknown or malformed operation"})
             continue
-        accepted.append(item)
+        edit = normalise_edit(item)
+        missing = _missing_field(edit)
+        if missing:
+            rejected.append({"edit": edit, "reason": missing})
+            continue
+        accepted.append(edit)
     return accepted, rejected
 
 
@@ -479,7 +540,7 @@ def apply_edits(labels: np.ndarray, edits: list[dict], affine: np.ndarray, spaci
                 raise ValueError("unknown operation")
         except Exception as exc:
             record["status"] = "rejected"
-            record["reason"] = str(exc)
+            record["reason"] = _clear_reason(exc)
         log.append(record)
     return out.astype(np.uint8), log
 
@@ -689,7 +750,7 @@ def refine_mask(
         "rejected_before_apply": rejected,
         "applied": log,
         "slices_sent": send_slices,
-        "no_valid_edits": bool(parse_note),
+        "no_valid_edits": bool(parse_note) or not any(item.get("status") in ("applied", "flagged") for item in log),
     }
     lines = [
         "# LLM-assisted refinement report",
@@ -703,7 +764,7 @@ def refine_mask(
         "## Applied or flagged",
         "",
     ]
-    if parse_note:
+    if report["no_valid_edits"]:
         lines.append("- no valid edits")
     for item in log:
         lines.append(f"- {item['status']}: `{item['edit'].get('op')}` {item.get('reason', '')}".rstrip())

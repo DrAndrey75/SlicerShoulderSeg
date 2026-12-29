@@ -93,7 +93,7 @@ The API key is stored only in Slicer application settings or in `SHOULDERSEG_LLM
 
 The model receives a structured summary: label volumes, centroids, extents, connected components, side, plane, sequence, rule-check findings, and cross-series flags.
 
-The model must return JSON edits from this list: `remove_component`, `relabel_component`, `fill_holes`, `restrict_to_cutoff`, `grow_into_label_within_mm`, `flag_for_review`. Unknown operations are rejected. The extension applies accepted edits and writes an English Markdown report. The new mask remains an AI pre-label.
+The model must return JSON edits from this list: `remove_component`, `relabel_component`, `fill_holes`, `restrict_to_cutoff`, `grow_into_label_within_mm`, `flag_for_review`. The prompt includes one concrete JSON example. Common field names such as `componentLabel` and `new_label` are accepted. Unknown operations are rejected. A reply whose edits are all rejected is reported as `no valid edits`. The extension applies accepted edits and writes an English Markdown report. The new mask remains an AI pre-label.
 
 ## MONAI Label exchange
 

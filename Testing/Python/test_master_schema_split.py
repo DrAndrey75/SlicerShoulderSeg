@@ -75,6 +75,38 @@ def test_wrong_acromion_variant_is_not_applied():
     assert "A_spine_transition" in report["fragments"]["A"]["reason"]
 
 
+def _clavicle_phantom():
+    shape = (40, 90, 24)
+    labels = np.zeros(shape, np.uint8)
+    labels[18:22, 8:78, 10:14] = 3
+    labels[16:28, 2:10, 6:18] = 2
+    labels[20:28, 20:30, 8:16] = 1
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    return labels, affine
+
+
+def test_supplied_m_plane_falls_back_when_it_takes_the_whole_clavicle():
+    labels, affine = _clavicle_phantom()
+    # A plane far medial to the clavicle keeps every clavicle voxel.
+    planes = {"M": {"status": "draft", "variant": "M_20mm", "point_mm": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}}
+    master, report = split_to_master(labels, affine, planes)
+    assert report["fragments"]["M"]["shared_cut_rejected"] is True
+    assert "shared_cut_rejected" in report["flags"]
+    assert report["fragments"]["M"]["reason"] == "carved"
+    assert (master == 18).any()
+    assert (master == 3).any()
+    assert int((master == 18).sum()) < 0.6 * int((labels == 3).sum())
+
+
+def test_supplied_h_plane_is_rejected_when_it_keeps_the_whole_humerus():
+    labels, affine = _clavicle_phantom()
+    planes = {"H": {"status": "draft", "variant": "H_surgical_neck", "point_mm": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0]}}
+    master, report = split_to_master(labels, affine, planes)
+    assert report["fragments"]["H"]["reason"] == "shared_cut_rejected"
+    assert not (master == 16).any()
+    assert (master == 1).any()
+
+
 def test_m20_carves_lateral_clavicle_when_axis_resolves():
     shape = (40, 90, 24)
     labels = np.zeros(shape, np.uint8)
