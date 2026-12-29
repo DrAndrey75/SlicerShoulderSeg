@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 from ShoulderSegLib.bone_split import load_planes, split_to_master  # noqa: E402
 from ShoulderSegLib.consensus_rules import prepare_voter_maps, vote_consensus  # noqa: E402
-from ShoulderSegLib.datastore import datastore_conflict  # noqa: E402
+from ShoulderSegLib.datastore import datastore_conflict, protected_roots_from_settings  # noqa: E402
 from ShoulderSegLib.discover import LOCALIZER_RE, discover  # noqa: E402
 from ShoulderSegLib.geometry_io import is_axial_for_musclemap, plane_token, save_label, to_grid  # noqa: E402
 from ShoulderSegLib.heal import heal_labels  # noqa: E402
@@ -402,7 +402,18 @@ def process_case(case_info, out_root, models, args, labels, settings) -> dict:
         prov["consensus"] = {
             "rule": "task05_build_consensus_v2",
             "unagreed": args.unagreed,
+            "unagreed_mode": args.unagreed,
+            "voting_note": (
+                "unagreed=flag keeps single-vote voxels and marks them 2; this matches consensus v2"
+                if args.unagreed == "flag"
+                else "unagreed=none drops voxels with one vote among two or more capable sources"
+            ),
             "drop_single_source": args.drop_single_source,
+            "single_source_map_codes": {
+                "1": "structure modelled by only one capable source",
+                "2": "one vote among >=2 capable sources (unagreed, --unagreed flag)",
+            },
+            "unagreed_voxels_added": voted.get("unagreed_voxels_added"),
             "sources_voted": sorted(maps),
             "sources_failed": failed,
             "single_source_structures": voted["single_source_structures"],
@@ -510,14 +521,28 @@ def main() -> int:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--cases", default="")
-    parser.add_argument("--unagreed", choices=["none", "flag"], default="none")
+    parser.add_argument(
+        "--unagreed",
+        choices=["none", "flag"],
+        default="flag",
+        help="flag (default, consensus v2): keep one-vote voxels and mark them. none: drop those voxels.",
+    )
     parser.add_argument("--drop-single-source", action="store_true")
     parser.add_argument("--vote-only", action="store_true", help="skip model inference; vote existing work/raw outputs")
     parser.add_argument("--planes", type=Path, default=None, help="JSON or YAML cut planes; unresolved planes are not invented")
+    parser.add_argument("--config", type=Path, default=None, help="JSON settings file; overrides SHOULDERSEG_CONFIG")
+    parser.add_argument(
+        "--protected-root",
+        action="append",
+        default=[],
+        help="Refuse output inside this folder, for example a MONAI Label datasets directory. Repeatable.",
+    )
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
+    if args.config is not None:
+        os.environ["SHOULDERSEG_CONFIG"] = str(args.config.expanduser())
     settings = get_settings()
     if args.gpu is None:
         args.gpu = int(settings.get("gpu") or 0)
@@ -532,7 +557,7 @@ def main() -> int:
     if out == inp or inp in out.parents:
         emit("ERROR: output folder must not sit inside the input folder")
         return 2
-    blocked = datastore_conflict(out)
+    blocked = datastore_conflict(out, protected_roots_from_settings(settings, args.protected_root))
     if blocked:
         emit(f"ERROR: refusing to write a MONAI Label datastore: {blocked}")
         return 2
@@ -541,6 +566,11 @@ def main() -> int:
         return 2
     labels = consensus_label_map()
     emit(f"{TOOL_VERSION}\nInput: {inp}\nOutput: {out}\nModels: {', '.join(models)}\nGPU: {args.gpu}")
+    if args.unagreed == "flag":
+        emit("Voting: unagreed=flag. Single-source and one-vote voxels are kept and flagged. This matches consensus v2.")
+    else:
+        emit("Voting: unagreed=none. Voxels with one vote among two or more capable sources are dropped.")
+    emit(f"Single-source voxels are {'dropped' if args.drop_single_source else 'kept and flagged'}.")
     emit("AI pre-label only. Expert review is required.")
     cases = discover(inp)
     if args.cases:

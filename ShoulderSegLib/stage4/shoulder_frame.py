@@ -123,10 +123,10 @@ class Frame:
         r3 = lambda v: [round(float(x), 3) for x in v]
         return {
             "plane": self.plane_type(),
-            "side_true": self.side_true,
-            "side_by_header_position": self.side_header,
-            "side_by_anatomy_handedness": self.side_apparent,
-            "header_stack_mirrored": self.mirrored,
+            "side_true": str(self.side_true or "unknown"),
+            "side_by_header_position": str(self.side_header or "unknown"),
+            "side_by_anatomy_handedness": str(self.side_apparent or "unknown"),
+            "header_stack_mirrored": "unknown" if self.mirrored is None else bool(self.mirrored),
             "axes": self.axis_semantics(),
             "head_center_mm": r3(self.head_center), "head_radius_mm": round(self.head_radius, 1),
             "glenoid_face_center_mm": r3(self.glenoid_center),

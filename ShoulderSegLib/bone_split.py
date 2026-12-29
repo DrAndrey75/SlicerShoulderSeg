@@ -100,9 +100,18 @@ def local_geometry_hints(task05_labels: np.ndarray, affine: np.ndarray) -> dict[
     except Exception as exc:
         report["status"] = "hints_unavailable"
         report["error"] = f"{type(exc).__name__}: {exc}"
+        report["side_true"] = "unknown"
+        report["side_by_header_position"] = "unknown"
+        report["side_by_anatomy_handedness"] = "unknown"
+        report["header_stack_mirrored"] = "unknown"
         return report
+    frame_report = frame.report()
     report["status"] = "hints_only"
-    report["frame"] = frame.report()
+    report["frame"] = frame_report
+    report["side_true"] = frame_report.get("side_true") or "unknown"
+    report["side_by_header_position"] = frame_report.get("side_by_header_position") or "unknown"
+    report["side_by_anatomy_handedness"] = frame_report.get("side_by_anatomy_handedness") or "unknown"
+    report["header_stack_mirrored"] = frame_report.get("header_stack_mirrored", "unknown")
     report["seed_planes"] = split_rep.get("planes")
     report["flags"] = split_rep.get("flags")
     report["head_radius_mm"] = split_rep.get("head_radius_mm")
@@ -174,6 +183,10 @@ def split_to_master(
             "when the acromial end and axis resolve; protocol primary M remains M_morph."
         ),
         "fragments": {},
+        "side_true": hints.get("side_true") or "unknown",
+        "side_by_header_position": hints.get("side_by_header_position") or "unknown",
+        "side_by_anatomy_handedness": hints.get("side_by_anatomy_handedness") or "unknown",
+        "header_stack_mirrored": hints.get("header_stack_mirrored", "unknown"),
     }
 
     kept_masks: dict[str, np.ndarray] = {}

@@ -40,6 +40,28 @@ def _skip_path(path: Path, root: Path) -> bool:
     return any(part.lower() in SKIP_DIR_NAMES for part in parts[:-1])
 
 
+def _looks_like_dicom(path: Path) -> bool:
+    name = path.name.lower()
+    if name.endswith((".nii", ".nii.gz", ".json", ".txt", ".csv", ".md", ".png", ".jpg", ".npy", ".npz")):
+        return False
+    if name.endswith((".dcm", ".dicom", ".ima")):
+        return True
+    try:
+        with path.open("rb") as handle:
+            preamble = handle.read(132)
+    except OSError:
+        return False
+    return len(preamble) >= 132 and preamble[128:132] == b"DICM"
+
+
+def _directory_has_dicom(directory: Path) -> bool:
+    try:
+        children = list(directory.iterdir())
+    except OSError:
+        return False
+    return any(child.is_file() and _looks_like_dicom(child) for child in children)
+
+
 def discover(root: Path) -> list[dict]:
     root = Path(root)
     cases = []
@@ -64,6 +86,9 @@ def discover(root: Path) -> list[dict]:
         dirs = sorted({p.parent for p in root.rglob("*") if p.is_file()})
         for directory in dirs:
             if _skip_path(directory / "x", root):
+                continue
+            # NIfTI-only folders must not be passed to GDCM. It prints "No Series were found".
+            if not _directory_has_dicom(directory):
                 continue
             try:
                 series_ids = sitk.ImageSeriesReader.GetGDCMSeriesIDs(str(directory)) or []

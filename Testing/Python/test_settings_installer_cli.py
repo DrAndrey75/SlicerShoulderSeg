@@ -115,6 +115,12 @@ def test_vote_only_cli(tmp_path):
     assert prov["expert_verified"] is False
     assert prov["status"] == "ok"
     assert prov["schema"]["id"] == "shoulder_master_v1"
+    assert prov["consensus"]["unagreed"] == "flag"
+    assert "Voting: unagreed=flag" in proc.stdout
+    split = json.loads((out / "phantom_Ax" / "split_report.json").read_text(encoding="utf-8"))
+    assert split["side_true"] in {"left", "right", "unknown"}
+    assert split["side_true"] is not None
+    assert split["local_hints"]["frame"]["side_true"] == split["side_true"]
     labels_map = consensus_label_map()
     assert labels_map["bone_humerus"] == 1
 

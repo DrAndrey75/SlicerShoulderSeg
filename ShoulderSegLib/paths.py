@@ -56,11 +56,16 @@ def orchestrator_script() -> Path:
     return root / "orchestrator" / "shoulder_consensus.py"
 
 
-def user_data_dir() -> Path:
+def user_data_dir(create: bool = True) -> Path:
+    """User data directory. Default is ~/.slicer_shoulder_seg unless SHOULDERSEG_HOME is set.
+
+    Reading settings does not create the directory. Pass create=True before writing.
+    """
     env = os.environ.get("SHOULDERSEG_HOME")
     if env:
         path = Path(env).expanduser()
     else:
         path = Path.home() / ".slicer_shoulder_seg"
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path

@@ -16,5 +16,6 @@
   "llm_enabled": false,
   "llm_api_key": "",
   "gpu": 0,
-  "use_slicer_python": false
+  "use_slicer_python": false,
+  "protected_root": ""
 }

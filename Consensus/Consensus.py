@@ -115,6 +115,12 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         self.resumeCheck = qt.QCheckBox("Resume (skip finished series)")
         self.resumeCheck.checked = True
         row.addWidget(self.resumeCheck)
+        row.addWidget(qt.QLabel("Unagreed:"))
+        self.unagreedCombo = qt.QComboBox()
+        self.unagreedCombo.addItem("flag — keep one-vote voxels (consensus v2)", "flag")
+        self.unagreedCombo.addItem("none — drop one-vote voxels", "none")
+        self.unagreedCombo.currentIndex = 0
+        row.addWidget(self.unagreedCombo)
         row.addWidget(qt.QLabel("GPU:"))
         self.gpuSpin = qt.QSpinBox()
         self.gpuSpin.minimum = -1
@@ -205,7 +211,21 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         settings.setValue(SETTINGS + "input", inp)
         settings.setValue(SETTINGS + "output", out)
         settings.setValue(SETTINGS + "models", ",".join(models))
-        args = [str(cli), "--input", inp, "--output", out, "--models", ",".join(models), "--gpu", str(self.gpuSpin.value)]
+        unagreed = self.unagreedCombo.currentData or "flag"
+        args = [
+            str(cli),
+            "--input",
+            inp,
+            "--output",
+            out,
+            "--models",
+            ",".join(models),
+            "--gpu",
+            str(self.gpuSpin.value),
+            "--unagreed",
+            str(unagreed),
+        ]
+        self.log(f"Voting mode: unagreed={unagreed}")
         if self.resumeCheck.checked:
             args.append("--resume")
         if dry:

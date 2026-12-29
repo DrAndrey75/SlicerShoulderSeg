@@ -20,7 +20,7 @@ from ShoulderSegLib.paths import orchestrator_script, protocol_dir, schema_dir  
 
 assert (schema_dir() / "shoulder_master_v1.json").is_file()
 assert (schema_dir() / "shoulder_task05_consensus_15.json").is_file()
-assert ShoulderSegLib.__version__ == "0.2.0"
+assert ShoulderSegLib.__version__ == "0.2.1"
 assert (protocol_dir() / "ontology_and_rules.yaml").is_file()
 assert (protocol_dir() / "REFERENCES.md").is_file()
 assert orchestrator_script().is_file()

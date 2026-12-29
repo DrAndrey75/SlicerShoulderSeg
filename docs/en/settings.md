@@ -7,7 +7,7 @@ Precedence, highest first:
 1. Explicit overrides in code
 2. Environment variables
 3. Slicer application settings under `SlicerShoulderSeg/`
-4. JSON file `~/.slicer_shoulder_seg/config.json`, or the file named by `SHOULDERSEG_CONFIG`
+4. JSON file `~/.slicer_shoulder_seg/config.json`, the file named by `SHOULDERSEG_CONFIG`, or the CLI flag `--config`
 5. Defaults
 
 | Setting | Environment variable | Default |
@@ -31,9 +31,16 @@ Precedence, highest first:
 | Use Slicer Python | `SHOULDERSEG_USE_SLICER_PYTHON` | false |
 | LLM enabled | `SHOULDERSEG_LLM_ENABLED` | false |
 | LLM API key | `SHOULDERSEG_LLM_API_KEY` | empty |
+| Protected root | `SHOULDERSEG_PROTECTED_ROOT` | empty; the CLI also accepts `--protected-root` |
 
-`SHOULDERSEG_HOME` changes the user data directory. `SHOULDERSEG_ROOT` points at the extension root when the layout is unusual.
+`SHOULDERSEG_HOME` sets the user data directory. If it is unset, the directory is `~/.slicer_shoulder_seg`. Reading settings does not create that directory. It is created when a config file, licence record, or weights folder is written. Set `SHOULDERSEG_HOME` before the first run if the default home directory should not be used.
 
-An example file is `environment/config.example.json`. Copy it, edit the paths, and set `SHOULDERSEG_CONFIG`. Do not commit a file that contains a token or an API key.
+`SHOULDERSEG_ROOT` points at the extension root when the layout is unusual.
 
-Licence acceptance is stored in `~/.slicer_shoulder_seg/licence_acceptance.json`. The installer refuses to download a model until that model is accepted.
+The CLI flag `--config` selects the JSON settings file for that run and overrides `SHOULDERSEG_CONFIG`.
+
+An example file is `environment/config.example.json`. Copy it, edit the paths, and pass `--config` or set `SHOULDERSEG_CONFIG`. Do not commit a file that contains a token or an API key.
+
+Licence acceptance is stored in the user data directory as `licence_acceptance.json`. The installer refuses to download a model until that model is accepted.
+
+`SHOULDERSEG_PROTECTED_ROOT` or `--protected-root` refuses an output folder that is inside that directory. Use it for a MONAI Label `datasets` folder.

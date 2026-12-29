@@ -8,9 +8,9 @@ Outputs are AI pre-labels. An expert must review them.
 
 ```bash
 mkdir -p "$HOME/slicer_shoulder_seg"
-tar -xzf SlicerShoulderSeg-0.2.0.tar.gz -C "$HOME/slicer_shoulder_seg"
-# or: unzip SlicerShoulderSeg-0.2.0.zip -d "$HOME/slicer_shoulder_seg"
-cd "$HOME/slicer_shoulder_seg/SlicerShoulderSeg-0.2.0"
+tar -xzf SlicerShoulderSeg-0.2.1.tar.gz -C "$HOME/slicer_shoulder_seg"
+# or: unzip SlicerShoulderSeg-0.2.1.zip -d "$HOME/slicer_shoulder_seg"
+cd "$HOME/slicer_shoulder_seg/SlicerShoulderSeg-0.2.1"
 ```
 
 ## Add the modules in Slicer
@@ -42,6 +42,14 @@ The same paths can go in a JSON config:
 export SHOULDERSEG_CONFIG=/path/to/shoulderseg.config.json
 ```
 
+Or pass the file on the command line:
+
+```bash
+--config /path/to/shoulderseg.config.json
+```
+
+Set `SHOULDERSEG_HOME` if the run should not use `~/.slicer_shoulder_seg`. To refuse writes under a MONAI Label datasets folder, set `SHOULDERSEG_PROTECTED_ROOT` or pass `--protected-root`.
+
 See `environment/shoulderseg.env.example` and `environment/config.example.json`.
 
 ## Run consensus on a folder of NIfTI files
@@ -55,7 +63,7 @@ Use an output folder that is not inside the input folder and is not a MONAI Labe
   --resume
 ```
 
-`--dry-run` lists series and writes nothing of substance. `--resume` skips a series whose `provenance.json` status is `ok`.
+The default voting mode is `--unagreed flag`, the same mode as the validated consensus v2 run. `--dry-run` lists series and writes nothing of substance. `--resume` skips a series whose `provenance.json` status is `ok`.
 
 Each finished series contains:
 
@@ -93,6 +101,6 @@ Replace the coordinates with values measured on that series. Do not copy the exa
 
 ## What this run must not do
 
-- Do not set `--output` to a MONAI Label datastore, or to `labels/original` or `labels/final`.
+- Do not set `--output` to a MONAI Label datastore, to a folder that contains one, or to `labels/original` or `labels/final`. The guard resolves symlinks and also refuses a configured protected root.
 - Do not write results back into the input folder.
 - Do not treat the mask as expert-verified.

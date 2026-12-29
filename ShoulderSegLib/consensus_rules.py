@@ -67,7 +67,7 @@ def vote_consensus(
     labels: dict[str, int],
     *,
     drop_single_source: bool = False,
-    unagreed: str = "none",
+    unagreed: str = "flag",
 ) -> dict[str, Any]:
     """Vote already-mapped consensus-schema arrays that share one grid.
 

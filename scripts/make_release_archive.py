@@ -57,7 +57,7 @@ def iter_files():
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--version", default="0.2.0")
+    parser.add_argument("--version", default="0.2.1")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     prefix = f"SlicerShoulderSeg-{args.version}"

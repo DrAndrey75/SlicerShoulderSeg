@@ -41,8 +41,11 @@ def test_one_vote_of_two_is_rejected():
     b = np.zeros(shape, np.uint8)
     # totalseg still counts as a voter because another structure is present
     b[8, 8, 8] = LABELS["bone_scapula"]
-    voted = vote_consensus({"mrannotator": a, "totalseg_bones": b}, LABELS)
+    voted = vote_consensus({"mrannotator": a, "totalseg_bones": b}, LABELS, unagreed="none")
     assert voted["winner"][3, 3, 3] == 0
+    flagged = vote_consensus({"mrannotator": a, "totalseg_bones": b}, LABELS, unagreed="flag")
+    assert flagged["winner"][3, 3, 3] == hum
+    assert flagged["single_source"][3, 3, 3] == 2
     need = max(2, math.ceil(2 / 2))
     assert voted["structures"]["bone_humerus"]["rule"] == f"votes>={need}/2"
 

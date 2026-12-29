@@ -33,6 +33,7 @@ ENV_MAP = {
     "llm_enabled": "SHOULDERSEG_LLM_ENABLED",
     "gpu": "SHOULDERSEG_GPU",
     "use_slicer_python": "SHOULDERSEG_USE_SLICER_PYTHON",
+    "protected_root": "SHOULDERSEG_PROTECTED_ROOT",
 }
 
 DEFAULTS: dict[str, Any] = {
@@ -54,6 +55,7 @@ DEFAULTS: dict[str, Any] = {
     "llm_enabled": False,
     "gpu": 0,
     "use_slicer_python": False,
+    "protected_root": "",
     "accepted_licences": {},
 }
 
@@ -62,7 +64,7 @@ def config_path() -> Path:
     env = os.environ.get("SHOULDERSEG_CONFIG")
     if env:
         return Path(env).expanduser()
-    return user_data_dir() / "config.json"
+    return user_data_dir(create=False) / "config.json"
 
 
 def _coerce(key: str, value: Any) -> Any:
@@ -93,6 +95,7 @@ def load_file_config() -> dict[str, Any]:
 
 def save_file_config(data: dict[str, Any]) -> Path:
     path = config_path()
+    user_data_dir(create=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     try:
@@ -127,7 +130,7 @@ def get_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     if overrides:
         merged.update({k: _coerce(k, v) for k, v in overrides.items()})
     if not merged.get("weights_dir"):
-        merged["weights_dir"] = str(user_data_dir() / "weights")
+        merged["weights_dir"] = str(user_data_dir(create=False) / "weights")
     if not merged.get("python_executable"):
         merged["python_executable"] = _default_python(merged)
     return merged

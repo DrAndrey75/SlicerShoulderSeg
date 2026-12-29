@@ -34,6 +34,7 @@ Voting follows `task05_build_consensus_v2`:
 - If `n >= 2`, a voxel is accepted when votes `>= max(2, ceil(n/2))`.
 - If `n == 1`, the voxel is kept and flagged `single_source`.
 - Conflicts keep the highest vote fraction. Ties use anatomical priority, bones first.
+- The default voting mode is `--unagreed flag`, matching the validated consensus v2 run. A voxel with one vote among two or more capable sources is kept and marked in the single-source map. `--unagreed none` drops those voxels.
 - Humerus and clavicle keep the largest component. The four cuff and deltoid muscles keep components of at least 10% of the largest. Islands below 1% are removed. The scapula is not reduced to one component.
 
 The written consensus uses `shoulder_master_v1`, labels 0..20. Voting still runs on whole bones. Labels 1–3 are the bone remainder after fragments 16–20 are carved out. The legacy 15-label Task05 map is saved as `consensus_task05_15.nii.gz`, and converters exist both ways. See `monailabel/README.md`.
