@@ -2,6 +2,12 @@
 
 All notable changes to SlicerShoulderSeg are recorded here. The format follows Keep a Changelog. Versions follow the extension version in `ShoulderSegLib/version.py`.
 
+## Unreleased
+
+### Added
+
+- Documentation version 3.1.1 (2026-12-30): glenoid labrum section in the anatomy atlas, short Russian prompt instruction, and shoulder_master_v4 label schema (38 glenoid_labrum, 39 tear_glenoid_labrum). Labrum results must be re-checked across sequences and planes.
+
 ## 0.2.2 — 2026-12-29
 
 Metadata: removed affiliation; added Zenodo metadata.

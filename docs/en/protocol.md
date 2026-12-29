@@ -20,6 +20,10 @@ Protocol checks and the five-region bone map use labels 1..5:
 
 The consensus output uses `shoulder_master_v1`, labels 0..20. Labels 1–3 are the bone remainder after fragments 16–20 are carved. Muscles stay on labels 4–15.
 
+## Glenoid labrum (documentation version 3.1.1)
+
+The [anatomy atlas, section 6](../../Resources/Protocol/anatomy_atlas.md#6-суставная-губа-гленоида-shoulder_master_v4-метки-38-и-39) and the [short prompt](../../Resources/Protocol/labrum_prompt_short_ru.md) describe glenoid labrum labelling. In [shoulder_master_v4](../../Resources/Protocol/shoulder_master_v4.json), 38 is glenoid_labrum and 39 is tear_glenoid_labrum; new v4 training data use 40 as the nnU-Net ignore label. Re-check every result across all available sequences (T1, PD/PD-FS, T2/T2-FS, STIR) and planes (axial, coronal, sagittal). Record disagreements for physician review.
+
 ## What the tissue rules require
 
 Include cortex, trabecula, marrow, and oedema or cysts inside an intact outer shell. Follow the dark outer cortical edge and the subchondral plate wherever they can be traced.
