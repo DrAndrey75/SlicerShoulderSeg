@@ -4,7 +4,10 @@ SlicerShoulderSeg is a 3D Slicer extension that builds consensus AI pre-labels o
 
 **Every mask produced by this software is an AI pre-label. An expert must review and correct it. The output is not a diagnosis and is not an approved segmentation.**
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25764469.svg)](https://doi.org/10.5281/zenodo.25764469)
+
 - Homepage and source: https://github.com/DrAndrey75/SlicerShoulderSeg
+- Concept DOI (all versions): [10.5281/zenodo.25764469](https://doi.org/10.5281/zenodo.25764469)
 - Maintainer: GitHub [@DrAndrey75](https://github.com/DrAndrey75)
 - Contributor: Andrey Zhilyakov
 - Licence of this repository: Apache-2.0. See [LICENSE.txt](LICENSE.txt).
@@ -28,6 +31,8 @@ The screenshots use a synthetic phantom. They contain no patient data.
 - Stage-3 bone healing and a conservative muscle corrector. Results are written to a new mask.
 - MONAI Label mask exchange with shape, affine, and label checks. Writes stay off until confirmed.
 - A companion server for a computer with a small GPU. The server does not write into a MONAI Label datastore.
+- Optional cross-series harmonisation for the series of one study and one side.
+- Optional LLM-assisted refinement that may only request edits from a fixed whitelist. Off by default. Cloud providers are the primary option and need your own API key.
 
 ## Modules
 
@@ -39,6 +44,25 @@ The screenshots use a synthetic phantom. They contain no patient data.
 | MONAI Label Exchange | Validates a mask and pushes or pulls it after the user confirms the write. |
 | Shoulder Model Installer | Records licence acceptance, explains or downloads weights, and stores local settings. |
 
+## Quick install
+
+In the 3D Slicer Python console, paste:
+
+```python
+import os, tempfile, urllib.request
+path = os.path.join(tempfile.gettempdir(), "install_shoulderseg.py")
+urllib.request.urlretrieve("https://github.com/DrAndrey75/SlicerShoulderSeg/releases/latest/download/install_shoulderseg.py", path)
+exec(open(path).read())
+```
+
+The same installer can be run from a checkout:
+
+```bash
+Slicer --no-main-window --python-script install_shoulderseg.py
+```
+
+It registers the module folders in the Slicer revision settings file, backs that file up, flushes the settings, re-reads the INI, and prints `INSTALL_OK` or `INSTALL_FAILED`. Restart Slicer after a successful install. Use `--uninstall` to remove the paths. Until a release publishes `install_shoulderseg.py` as an asset, run the installer from the source tree or from the release zip.
+
 ## Install from the Extensions Manager
 
 After the extension is listed in the Slicer Extensions Catalog:
@@ -48,7 +72,7 @@ After the extension is listed in the Slicer Extensions Catalog:
 3. Search for **SlicerShoulderSeg** and install it.
 4. Restart Slicer. The modules are in the **Segmentation** category.
 
-Until the catalog listing is published, install from source as described below.
+Until the catalog listing is published, use Quick install or the manual source paths below.
 
 ## Install from source
 
@@ -179,7 +203,7 @@ Protocol v3.1 text is included under Apache-2.0 with the co-authors' consent. Se
 
 | Document | Contents |
 |---|---|
-| [docs/en/user-guide.md](docs/en/user-guide.md) | Module workflow |
+| [docs/en/user-guide.md](docs/en/user-guide.md) | Module workflow, including LLM-assisted refinement |
 | [docs/en/cli.md](docs/en/cli.md) | Command-line reference |
 | [docs/en/configuration.md](docs/en/configuration.md) | Settings, environment variables, and config files |
 | [docs/en/protocol.md](docs/en/protocol.md) | Protocol v3.1 overview |
@@ -197,11 +221,27 @@ python -m pytest Testing/Python -q
 
 Tests use synthetic phantoms only. Do not add patient images, DICOM files, or masks from real studies.
 
-## Citation
+## How to cite
 
-If you use this software, cite it with [CITATION.cff](CITATION.cff):
+Use the concept DOI, which represents all versions: [10.5281/zenodo.25764469](https://doi.org/10.5281/zenodo.25764469). The version DOI for 0.2.2 is [10.5281/zenodo.25764470](https://doi.org/10.5281/zenodo.25764470). Machine-readable metadata is in [CITATION.cff](CITATION.cff).
 
-Zhilyakov A. SlicerShoulderSeg: consensus AI pre-labelling of shoulder MRI in 3D Slicer. Version 0.2.2. 2026. https://github.com/DrAndrey75/SlicerShoulderSeg
+APA:
+
+Zhilyakov, A. (2026). *SlicerShoulderSeg* (Version 0.3.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25764469
+
+BibTeX:
+
+```bibtex
+@software{zhilyakov_slicershoulderseg,
+  author    = {Zhilyakov, Andrey},
+  title     = {SlicerShoulderSeg},
+  year      = {2026},
+  version   = {0.3.0},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25764469},
+  url       = {https://doi.org/10.5281/zenodo.25764469}
+}
+```
 
 Cite the model papers listed in [NOTICE](NOTICE). Cite 3D Slicer and MONAI Label when you use them. No separate methods paper for this extension is published yet.
 

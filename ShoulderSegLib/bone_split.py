@@ -13,8 +13,8 @@ A fragment is carved only when its cutoff is resolved:
   plane in the planes file is used instead.
 
 Unresolved fragments stay empty. The parent bone stays on the rest label.
-G, A, and C must not overlap. Overlapping voxels stay on the scapula rest label
-and the conflict is reported. No fragment is invented to hide the conflict.
+G, A, and C must not overlap. Overlapping voxels go to the nearest fragment seed.
+The conflict is reported. A fragment is not invented when its cutoff is unresolved.
 """
 from __future__ import annotations
 
@@ -41,6 +41,14 @@ PRIMARY_VARIANT = {
     "M": "M_20mm",
 }
 SCAPULA_PLANES = ("G", "C", "A")
+# Hard rejects: an empty fragment, and a clavicle cut that takes more than 60%
+# of the bone. H, G, A, and C have no upper fraction limit. A cropped humerus
+# can be almost entirely head, and a raw acromion half-space can cover most of
+# the scapula before the G/A/C overlap is resolved.
+SHARED_CUT_MAX_FRACTION = {
+    "M": 0.60,
+}
+SHORT_CLAVICLE_MM = 25.0
 
 
 def load_planes(path: Path | None) -> dict[str, Any]:
@@ -67,6 +75,7 @@ def _resolve_plane(name: str, spec: dict[str, Any] | None) -> tuple[CutPlane | N
         return None, f"plane {name} variant {variant} is not {PRIMARY_VARIANT[name]}"
     try:
         plane = plane_from_dict(name, spec)
+        plane.unit()
     except ValueError as exc:
         return None, str(exc)
     if plane.status not in ("draft", "approved"):
@@ -140,7 +149,7 @@ def _acromial_end_and_axis(clavicle: np.ndarray, scapula: np.ndarray, affine: np
     other = end_b if dist_a < dist_b else end_a
     medial = other - tip
     length = float(np.linalg.norm(medial))
-    if length < 20.0:
+    if length < 8.0:
         return None
     return tip, medial / length, length
 
@@ -151,18 +160,59 @@ def _carve_m20(clavicle: np.ndarray, scapula: np.ndarray, affine: np.ndarray):
         return None, "acromial end or clavicle axis could not be identified; fragment left empty"
     tip, axis, length = identified
     plane = plane_at_distance_along_axis("M", tip, axis, 20.0, status="draft")
+    # Label 18 is always the lateral piece, measured from the tip nearest the
+    # scapula. A short clavicle can put more than 60% of the bone in that piece.
+    # Do not flip the cut onto the medial end.
     lateral = cut_mask(clavicle, affine, plane)
-    if lateral.sum() > 0.6 * max(int(clavicle.sum()), 1):
-        lateral = clavicle & ~lateral
-    if not lateral.any() or lateral.sum() == clavicle.sum():
+    if not lateral.any():
+        return None, "M_20mm plane did not separate a lateral clavicle fragment; fragment left empty"
+    if lateral.sum() == clavicle.sum() and length >= 20.0:
         return None, "M_20mm plane did not separate a lateral clavicle fragment; fragment left empty"
     return (lateral, plane, length), "carved"
+
+
+def _humeral_head_seed(labels: np.ndarray, affine: np.ndarray, frame=None) -> np.ndarray | None:
+    if frame is not None and getattr(frame, "head_center", None) is not None:
+        return np.asarray(frame.head_center, float)
+    humerus = np.isin(labels, (1, 16))
+    if not humerus.any():
+        return None
+    from scipy import ndimage as ndi
+
+    zooms = tuple(float(v) for v in np.linalg.norm(np.asarray(affine, float)[:3, :3], axis=0))
+    distance = ndi.distance_transform_edt(humerus, sampling=zooms)
+    index = np.array(np.unravel_index(int(np.argmax(distance)), distance.shape), dtype=float)
+    return index @ np.asarray(affine, float)[:3, :3].T + np.asarray(affine, float)[:3, 3]
+
+
+def _keep_head_component(mask: np.ndarray, affine: np.ndarray, seed: np.ndarray | None) -> np.ndarray:
+    """Keep the humeral-head component that contains the seed, or the nearest one."""
+    if not mask.any() or seed is None:
+        return mask
+    from scipy import ndimage as ndi
+
+    labelled, count = ndi.label(mask, structure=np.ones((3, 3, 3), bool))
+    if count <= 1:
+        return mask
+    coords = np.argwhere(mask)
+    phys = coords @ np.asarray(affine, float)[:3, :3].T + np.asarray(affine, float)[:3, 3]
+    nearest = int(np.argmin(np.linalg.norm(phys - np.asarray(seed, float), axis=1)))
+    chosen = int(labelled[tuple(coords[nearest])])
+    # Prefer the component that contains the seed voxel when the seed lands inside the cut.
+    inverse = np.linalg.inv(np.asarray(affine, float))
+    seed_index = np.rint(inverse[:3, :3] @ np.asarray(seed, float) + inverse[:3, 3]).astype(int)
+    if np.all(seed_index >= 0) and np.all(seed_index < np.asarray(mask.shape)):
+        seed_label = int(labelled[tuple(seed_index)])
+        if seed_label > 0:
+            chosen = seed_label
+    return labelled == chosen
 
 
 def split_to_master(
     task05_labels: np.ndarray,
     affine: np.ndarray,
     planes: dict[str, Any] | None = None,
+    frame=None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Return a master-schema label map and a split report."""
     whole = np.asarray(task05_labels)
@@ -190,6 +240,7 @@ def split_to_master(
     }
 
     kept_masks: dict[str, np.ndarray] = {}
+    plane_seeds: dict[str, np.ndarray] = {}
     for name in ("H",) + SCAPULA_PLANES:
         frag, rest, frag_name = FRAGMENT_OF_PLANE[name]
         parent = out == rest
@@ -207,31 +258,109 @@ def split_to_master(
                 entry["reason"] = "parent bone absent"
             report["fragments"][name] = entry
             continue
-        kept_masks[name] = cut_mask(parent, affine, plane)
-        entry.update({"status": plane.status, "reason": "carved", "plane_status": plane.status})
+        kept = cut_mask(parent, affine, plane)
+        kept_masks[name] = kept
+        plane_seeds[name] = np.asarray(plane.point_mm, float)
+        entry.update(
+            {
+                "status": plane.status,
+                "reason": "carved",
+                "plane_status": plane.status,
+                "point_mm": [round(float(v), 2) for v in plane.point_mm],
+                "normal": [round(float(v), 4) for v in plane.unit()],
+            }
+        )
         report["fragments"][name] = entry
 
-    # Scapula fragments: overlap stays on the rest label.
-    scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
-    conflict = np.zeros(out.shape, bool)
-    for i, left in enumerate(scap_names):
-        for right in scap_names[i + 1 :]:
-            conflict |= kept_masks[left] & kept_masks[right]
-    if conflict.any():
-        report["scapula_fragment_conflict_voxels"] = int(conflict.sum())
-        for name in scap_names:
-            kept_masks[name] = kept_masks[name] & ~conflict
-            report["fragments"][name]["conflict"] = (
-                "G/A/C overlap; overlapping voxels left on scapula_rest; no priority was invented"
-            )
+    scap_requested = any(name in kept_masks or planes.get(name) for name in SCAPULA_PLANES)
+    if scap_requested and (out == 2).any():
+        from .scapula_fragments import carve_scapula_fragments
+
+        supplied = {name: planes.get(name) for name in SCAPULA_PLANES if name in kept_masks}
+        masks, geom = carve_scapula_fragments(whole, affine, supplied, frame=frame)
+        report["scapula_geometry"] = {
+            "planes": geom.get("planes"),
+            "seeds_mm": geom.get("seeds_mm"),
+            "flags": geom.get("flags"),
+            "frame_L": geom.get("frame_L"),
+        }
+        if geom.get("flags"):
+            report.setdefault("flags", []).extend(geom["flags"])
+        if not str(geom.get("reason") or "").startswith("frame_unavailable"):
+            for name in SCAPULA_PLANES:
+                if name not in kept_masks and not planes.get(name):
+                    continue
+                if planes.get(name) and name not in kept_masks:
+                    # Wrong variant or unresolved supplied plane stays unused.
+                    continue
+                mask = masks.get(name)
+                if mask is None or not mask.any():
+                    kept_masks.pop(name, None)
+                    entry = report["fragments"].setdefault(name, {"label": FRAGMENT_OF_PLANE[name][0], "name": FRAGMENT_OF_PLANE[name][2]})
+                    entry["reason"] = "shared_cut_rejected"
+                    entry["status"] = "cutoff_unresolved"
+                    entry["voxels"] = 0
+                    report.setdefault("flags", []).append("shared_cut_rejected")
+                    continue
+                kept_masks[name] = mask
+                plane_info = (geom.get("planes") or {}).get(name) or {}
+                report["fragments"][name].update(
+                    {
+                        "status": plane_info.get("status") or report["fragments"][name].get("status"),
+                        "reason": "carved",
+                        "point_mm": plane_info.get("point_mm") or report["fragments"][name].get("point_mm"),
+                        "normal": plane_info.get("normal") or report["fragments"][name].get("normal"),
+                        "plane_source": plane_info.get("source"),
+                    }
+                )
+        else:
+            # No anatomical frame: keep the half-space, then give overlaps to the nearest plane origin.
+            scap_names = [name for name in SCAPULA_PLANES if name in kept_masks]
+            conflict = np.zeros(out.shape, bool)
+            for i, left in enumerate(scap_names):
+                for right in scap_names[i + 1 :]:
+                    conflict |= kept_masks[left] & kept_masks[right]
+            if conflict.any():
+                report["scapula_fragment_conflict_voxels"] = int(conflict.sum())
+                coords = np.argwhere(conflict)
+                phys = coords @ affine[:3, :3].T + affine[:3, 3]
+                for name in scap_names:
+                    kept_masks[name] = kept_masks[name] & ~conflict
+                for point, index in zip(phys, coords):
+                    winner = min(scap_names, key=lambda name: float(np.linalg.norm(point - plane_seeds[name])))
+                    kept_masks[winner][tuple(index)] = True
+                for name in scap_names:
+                    report["fragments"][name]["conflict"] = (
+                        "G/A/C overlap assigned to the nearest plane origin"
+                    )
+
+    for name, mask in list(kept_masks.items()):
+        if mask.any():
+            continue
+        kept_masks.pop(name)
+        report["fragments"][name]["reason"] = "shared_cut_rejected"
+        report["fragments"][name]["status"] = "cutoff_unresolved"
+        report["fragments"][name]["voxels"] = 0
+        report.setdefault("flags", []).append("shared_cut_rejected")
+
+    if "H" in kept_masks:
+        seed = _humeral_head_seed(whole, affine, frame)
+        kept_masks["H"] = _keep_head_component(kept_masks["H"], affine, seed)
+        if seed is not None:
+            report["fragments"]["H"]["head_seed_mm"] = [round(float(v), 2) for v in seed]
+        if not kept_masks["H"].any():
+            kept_masks.pop("H")
+            report["fragments"]["H"]["reason"] = "shared_cut_rejected"
+            report["fragments"]["H"]["status"] = "cutoff_unresolved"
+            report["fragments"]["H"]["voxels"] = 0
+            report.setdefault("flags", []).append("shared_cut_rejected")
+        else:
+            report["fragments"]["H"]["component"] = "humeral_head_seed"
 
     for name, mask in kept_masks.items():
         frag = FRAGMENT_OF_PLANE[name][0]
         out[mask] = frag
         report["fragments"][name]["voxels"] = int(mask.sum())
-        if not mask.any():
-            report["fragments"][name]["reason"] = "cutoff_unresolved"
-            report["fragments"][name]["status"] = "cutoff_unresolved"
 
     m_entry = {
         "label": 18,
@@ -243,33 +372,51 @@ def split_to_master(
     clav = out == 3
     scap = np.isin(out, (2, 17, 19, 20))
     supplied = planes.get("M")
+    use_supplied = False
     if supplied:
         plane, reason = _resolve_plane("M", supplied)
         if plane is None or not clav.any():
             m_entry["reason"] = reason if plane is None else "parent bone absent"
         else:
             lateral = cut_mask(clav, affine, plane)
-            out[lateral] = 18
-            m_entry.update({"status": plane.status, "reason": "carved", "voxels": int(lateral.sum())})
-    elif not clav.any():
-        m_entry["reason"] = "parent bone absent"
-    else:
-        carved, reason = _carve_m20(clav, scap, affine)
-        if carved is None:
-            m_entry["reason"] = reason
+            fraction = float(lateral.sum()) / float(max(int(clav.sum()), 1))
+            if lateral.sum() == 0 or fraction > SHARED_CUT_MAX_FRACTION["M"]:
+                m_entry["shared_cut_rejected"] = True
+                m_entry["fraction"] = round(fraction, 3)
+                report.setdefault("flags", []).append("shared_cut_rejected")
+            else:
+                out[lateral] = 18
+                m_entry.update({"status": plane.status, "reason": "carved", "voxels": int(lateral.sum())})
+                use_supplied = True
+    if not use_supplied and (not supplied or m_entry.get("shared_cut_rejected")):
+        if not clav.any():
+            m_entry["reason"] = "parent bone absent"
         else:
-            lateral, plane, length = carved
-            out[lateral] = 18
-            m_entry.update(
-                {
-                    "status": "draft",
-                    "reason": "carved",
-                    "voxels": int(lateral.sum()),
-                    "clavicle_length_mm": round(length, 1),
-                    "point_mm": [round(float(x), 2) for x in plane.point_mm],
-                    "normal": [round(float(x), 4) for x in plane.normal],
-                }
-            )
+            carved, reason = _carve_m20(clav, scap, affine)
+            if carved is None:
+                if not m_entry.get("shared_cut_rejected"):
+                    m_entry["reason"] = reason
+                else:
+                    m_entry["reason"] = "shared_cut_rejected"
+                    m_entry["fallback"] = reason
+            else:
+                lateral, plane, length = carved
+                out[lateral] = 18
+                m_entry.update(
+                    {
+                        "status": "draft",
+                        "reason": "carved",
+                        "voxels": int(lateral.sum()),
+                        "clavicle_length_mm": round(length, 1),
+                        "point_mm": [round(float(x), 2) for x in plane.point_mm],
+                        "normal": [round(float(x), 4) for x in plane.normal],
+                    }
+                )
+                if length < SHORT_CLAVICLE_MM:
+                    m_entry["short_clavicle_m20"] = True
+                    report.setdefault("flags", []).append("short_clavicle_m20")
+                if m_entry.get("shared_cut_rejected"):
+                    m_entry["fallback"] = "per-series M_20mm"
     report["fragments"]["M"] = m_entry
     report["unresolved"] = [
         name for name, item in report["fragments"].items() if item.get("reason") != "carved"

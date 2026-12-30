@@ -12,7 +12,7 @@ Set `SHOULDERSEG_PYTHON` when the model tools live in another interpreter. The C
 
 | Flag | Meaning |
 |---|---|
-| `--input` | Folder of NIfTI or DICOM series. Required. |
+| `--input` | Folder of NIfTI or DICOM series, one `.nii` or `.nii.gz` file, or a `.zip` archive. Required. |
 | `--output` | Output folder. Required. Must be outside the input folder and outside a MONAI Label datastore. |
 | `--models` | Comma-separated voter list. Default: `mrannotator,totalseg_bones,totalseg_muscles,armslab,musclemap`. |
 | `--gpu` | GPU index. Default: the `gpu` setting, otherwise `0`. `-1` means CPU. |
@@ -25,6 +25,10 @@ Set `SHOULDERSEG_PYTHON` when the model tools live in another interpreter. The C
 | `--planes` | JSON or YAML cutoff planes. Unresolved planes are not invented. |
 | `--config` | JSON settings file for this run. Overrides `SHOULDERSEG_CONFIG`. |
 | `--protected-root` | Refuse output inside this folder. Repeatable. Also set by `SHOULDERSEG_PROTECTED_ROOT`. |
+| `--cross-series` | After per-series consensus, harmonise each study and side. |
+| `--cross-output` | Separate folder for cross-series outputs. Required with `--cross-series`. |
+| `--manifest` | CSV or JSON file with `case`, `study`, and `side` for NIfTI series. |
+| `--confirm-frame-of-reference` | Continue when DICOM Frame of Reference UIDs differ inside one study. |
 
 ## Exit status
 
@@ -52,10 +56,10 @@ The CLI finds NIfTI series and skips mask folders and mask-like names. A folder 
 A fragment is carved only when its plane has `point_mm`, `normal`, and status `draft` or `approved`.
 
 - H uses variant `H_surgical_neck` and writes label 16.
-- G uses variant `G_neck_transition` and writes label 17.
-- A accepts only `A_spine_transition` and writes label 19.
-- C accepts only `C_two_point_axis` and writes label 20.
-- Label 18 is `M_20mm` when the acromial end and the clavicle axis resolve, or when a resolved M plane is supplied.
+- G uses variant `G_neck_transition` and writes label 17. The cut follows the glenoid normal.
+- A accepts only `A_spine_transition` and writes label 19. The cut follows the scapular spine axis, and the fragment is the plate over the humeral head.
+- C accepts only `C_two_point_axis` and writes label 20. The cut follows the coracoid axis, and the fragment is the anterior superior process.
+- Label 18 is `M_20mm` when the acromial end and the clavicle axis resolve, or when a resolved M plane is supplied. The fragment is always the lateral piece, measured from the end nearest the scapula. A clavicle shorter than 25 mm is flagged `short_clavicle_m20`. A supplied M plane that assigns 0% or more than 60% of the clavicle to label 18 is rejected, and the per-series 20 mm carve is used instead.
 
 Example entry. Replace the coordinates with values measured on that series.
 
@@ -105,9 +109,11 @@ python orchestrator/shoulder_consensus.py \
 The CLI returns status 2 and writes no consensus when the output folder:
 
 - is the input folder, or sits inside it
-- is, sits inside, or contains a MONAI Label datastore
+- is, sits inside, or contains a MONAI Label datastore or dataset root
+- is inside a folder that contains `datastore*.json`, `images/`, `labels/`, a `datastore` marker, or a `.lock` marker directory
+- is inside a folder named `datasets` that contains such a dataset
+- is an ancestor of such a root
 - matches `labels/original` or `labels/final`
-- contains `datastore*.json` below the output folder
-- sits inside a configured protected root
+- sits inside a configured protected root, including `SHOULDERSEG_PROTECTED_ROOT` and the `protected_root` setting
 
-The guard resolves symlinks before these checks.
+The guard resolves symlinks and runs before any output directory or temp file is created. The same check applies to `--cross-output`, logs, and harmonised outputs.

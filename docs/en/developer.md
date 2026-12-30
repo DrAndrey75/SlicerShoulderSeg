@@ -5,7 +5,7 @@
 | Path | Role |
 |---|---|
 | `CMakeLists.txt` | Extension metadata and scripted-module build |
-| `Consensus/`, `ShoulderProtocol/`, `ShoulderRefine/`, `MONAILabelExchange/`, `ModelInstaller/` | Scripted Slicer modules |
+| `Consensus/`, `ShoulderProtocol/`, `ShoulderRefine/`, `MONAILabelExchange/`, `ModelInstaller/` | Scripted Slicer modules. Helper scripts stay in a subpackage, because Slicer loads every top-level `.py` file in these folders as a module. |
 | `ShoulderSegLib/` | Shared Python library |
 | `orchestrator/shoulder_consensus.py` | Batch consensus CLI |
 | `monailabel/` | Companion server and label schemas |
@@ -19,7 +19,7 @@ The installed layout places `ShoulderSegLib` next to `SlicerShoulderSegResources
 
 ## Version
 
-`ShoulderSegLib/version.py` holds `__version__`. The current version is 0.2.2.
+`ShoulderSegLib/version.py` holds `__version__`. The current version is 0.3.0.
 
 ## Tests
 
@@ -40,7 +40,7 @@ The smoke script must call `slicer.app.quit()`.
 ## Release archive
 
 ```bash
-python scripts/make_release_archive.py --out-dir /tmp/slicer-shoulder-seg-release --version 0.2.2
+python scripts/make_release_archive.py --out-dir /tmp/slicer-shoulder-seg-release --version 0.3.0
 ```
 
 The archive contains the scripted extension, documentation, and screenshots. It does not contain weights, patient data, or a CMake build.

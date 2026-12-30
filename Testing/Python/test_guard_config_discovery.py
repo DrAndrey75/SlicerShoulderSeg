@@ -61,6 +61,89 @@ def test_guard_refuses_task05_layout_and_symlink(tmp_path):
         assert "datastore" in (proc.stdout + proc.stderr)
 
 
+def test_guard_refuses_dataset_root_sibling_and_symlink(tmp_path):
+    task = _task05_layout(tmp_path)
+    sibling = task / "guard_v030"
+    assert datastore_conflict(sibling)
+    link = tmp_path / "task_link"
+    link.symlink_to(task)
+    assert datastore_conflict(link / "guard_v030")
+    assert datastore_conflict(tmp_path)
+
+    labels_only = tmp_path / "plain_dataset"
+    (labels_only / "images").mkdir(parents=True)
+    (labels_only / "labels").mkdir()
+    assert datastore_conflict(labels_only / "guard_v030")
+
+    image, _labels = consensus_phantom()
+    case_in = tmp_path / "input"
+    case_in.mkdir()
+    nib.save(image, str(case_in / "phantom_Ax.nii.gz"))
+    for output in (sibling, link / "guard_v030"):
+        proc = _cli(["--input", str(case_in), "--output", str(output), "--dry-run"])
+        assert proc.returncode == 2, proc.stdout + proc.stderr
+        assert "datastore" in (proc.stdout + proc.stderr)
+        assert not Path(output).exists()
+
+    safe = tmp_path / "safe_run"
+    cross = task / "cross_v030"
+    proc = _cli(
+        [
+            "--input",
+            str(case_in),
+            "--output",
+            str(safe),
+            "--cross-series",
+            "--cross-output",
+            str(cross),
+            "--dry-run",
+        ]
+    )
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert not cross.exists()
+    assert not safe.exists()
+
+
+def test_guard_temp_root_ignores_unrelated_descendant(tmp_path):
+    temp_root = tmp_path / "system_temp"
+    assets = temp_root / "app" / "docroot"
+    (assets / "images").mkdir(parents=True)
+    (assets / "images" / "icon.png").write_bytes(b"png")
+    sibling = temp_root / "shoulderseg_zip_example"
+    assert datastore_conflict(temp_root)  # the temp root contains an images/ folder
+    assert datastore_conflict(temp_root, search_descendants=False) is None
+    assert datastore_conflict(sibling) is None
+
+
+def test_guard_allows_unrelated_lock_file(tmp_path):
+    folder = tmp_path / "ordinary"
+    folder.mkdir()
+    (folder / ".lock").write_text("", encoding="utf-8")
+    assert datastore_conflict(folder / "out") is None
+    marked = tmp_path / "marked_store"
+    (marked / ".lock").mkdir(parents=True)
+    assert datastore_conflict(marked / "out")
+
+
+def test_guard_uses_env_protected_root(tmp_path, monkeypatch):
+    protected = tmp_path / "configured_root"
+    protected.mkdir()
+    output = protected / "shoulderseg_out"
+    monkeypatch.setenv("SHOULDERSEG_PROTECTED_ROOT", str(protected))
+    assert datastore_conflict(output)
+    image, _labels = consensus_phantom()
+    case_in = tmp_path / "input"
+    case_in.mkdir()
+    nib.save(image, str(case_in / "phantom_Ax.nii.gz"))
+    proc = _cli(
+        ["--input", str(case_in), "--output", str(output), "--dry-run"],
+        env={"SHOULDERSEG_PROTECTED_ROOT": str(protected)},
+    )
+    assert proc.returncode == 2
+    assert "protected root" in (proc.stdout + proc.stderr)
+    assert not output.exists()
+
+
 def test_guard_refuses_imagestr_and_protected_root(tmp_path):
     images_tr = tmp_path / "nnunet" / "imagesTr"
     (images_tr / "labels").mkdir(parents=True)

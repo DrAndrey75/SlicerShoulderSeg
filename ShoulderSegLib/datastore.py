@@ -1,4 +1,11 @@
-"""Refuse paths that are, contain, or sit inside a MONAI Label datastore."""
+"""Refuse paths that touch a MONAI Label datastore or dataset root.
+
+The check resolves symlinks and runs before any output directory or temp file
+is created. A dataset root is a folder that contains datastore*.json, images/,
+labels/, or a .lock / datastore marker. Paths inside that root, and ancestors
+of that root, are refused. A folder named datasets is refused when it contains
+such a root.
+"""
 from __future__ import annotations
 
 import fnmatch
@@ -14,35 +21,72 @@ def _is_datastore_json(name: str) -> bool:
     return fnmatch.fnmatch(name, "datastore*.json")
 
 
-def _direct_marker(path: Path) -> str | None:
-    """Return a reason if this folder is itself a datastore root or labels folder."""
+def _child_names(path: Path) -> tuple[set[str], set[str]]:
+    files: set[str] = set()
+    dirs: set[str] = set()
     if not path.is_dir():
-        if path.is_file() and _is_datastore_json(path.name):
-            return f"{path} is a MONAI Label datastore file"
-        return None
-    if path.name in {"original", "final"} and path.parent.name == "labels":
-        return f"{path} is a MONAI Label labels folder"
-    labels = path / "labels"
-    if (labels / "original").is_dir() or (labels / "final").is_dir():
-        return f"{path} contains labels/original or labels/final"
-    if path.name == "imagesTr" and labels.is_dir():
-        return f"{path} is an imagesTr folder with labels"
-    if (path / "imagesTr" / "labels").is_dir():
-        return f"{path} contains imagesTr/labels"
+        return files, dirs
     try:
         for child in path.iterdir():
-            if child.is_file() and _is_datastore_json(child.name):
-                return f"{path} contains {child.name}"
+            if child.is_dir():
+                dirs.add(child.name)
+            else:
+                files.add(child.name)
     except OSError:
+        return files, dirs
+    return files, dirs
+
+
+def datastore_root_reason(path: Path) -> str | None:
+    """Return a reason if this existing folder is itself a datastore or dataset root."""
+    path = _resolve(path)
+    if path.is_file() and (_is_datastore_json(path.name) or path.name in {".lock", "datastore"}):
+        return f"{path} is a MONAI Label datastore marker"
+    if not path.is_dir():
         return None
+    files, dirs = _child_names(path)
+    if any(_is_datastore_json(name) for name in files):
+        return f"{path} contains a datastore*.json file"
+    # A lone .lock file is also used by ordinary tools, including pytest.
+    # Treat .lock as a datastore marker only when it is a directory, or when
+    # the same folder also contains a datastore name.
+    if "datastore" in files or "datastore" in dirs:
+        return f"{path} contains a datastore marker"
+    if ".lock" in dirs:
+        return f"{path} contains a .lock marker directory"
+    if "images" in dirs or "labels" in dirs:
+        return f"{path} contains images/ or labels/"
+    if path.name in {"original", "final"} and path.parent.name == "labels":
+        return f"{path} is a MONAI Label labels folder"
+    if path.name == "imagesTr" and "labels" in dirs:
+        return f"{path} is an imagesTr folder with labels"
+    if path.name == "datasets" and _datasets_contains_root(path):
+        return f"{path} is a datasets folder that contains a MONAI Label dataset"
     return None
 
 
-def _walk_marker(root: Path) -> str | None:
-    """Find a datastore marker in root or anywhere below it. Symlinks are resolved."""
+def _datasets_contains_root(path: Path) -> bool:
+    try:
+        children = list(path.iterdir())
+    except OSError:
+        return False
+    for child in children:
+        if not child.is_dir():
+            if _is_datastore_json(child.name):
+                return True
+            continue
+        if datastore_root_reason(child):
+            return True
+        files, dirs = _child_names(child)
+        if "images" in dirs or "labels" in dirs or any(_is_datastore_json(name) for name in files):
+            return True
+    return False
+
+
+def _find_root_below(root: Path) -> str | None:
     if not root.exists():
         return None
-    direct = _direct_marker(root)
+    direct = datastore_root_reason(root)
     if direct:
         return direct
     if not root.is_dir():
@@ -58,13 +102,12 @@ def _walk_marker(root: Path) -> str | None:
             dirnames[:] = []
             continue
         seen.add(resolved)
-        marker = _direct_marker(resolved)
-        if marker and resolved != root:
-            return marker
+        reason = datastore_root_reason(resolved)
+        if reason and resolved != _resolve(root):
+            return reason
         for name in filenames:
-            if _is_datastore_json(name):
-                return f"{resolved / name} is a MONAI Label datastore file"
-        # Follow directory symlinks one hop so a link to a datastore is not missed.
+            if _is_datastore_json(name) or name == "datastore":
+                return f"{resolved / name} is a MONAI Label datastore marker"
         kept = []
         for name in list(dirnames):
             child = current / name
@@ -73,33 +116,61 @@ def _walk_marker(root: Path) -> str | None:
                     target = child.resolve()
                 except OSError:
                     continue
-                marker = _walk_marker(target) if target.exists() else None
-                if marker:
-                    return marker
+                nested = _find_root_below(target) if target.exists() else None
+                if nested:
+                    return nested
                 continue
             kept.append(name)
         dirnames[:] = kept
     return None
 
 
-def datastore_conflict(path: Path, protected_roots: list[Path] | tuple[Path, ...] | None = None) -> str | None:
-    """Return a reason if writing here would touch a MONAI Label datastore or a protected root."""
+def _default_protected_roots() -> list[Path]:
+    try:
+        from .settings import get_settings
+
+        settings = get_settings()
+    except Exception:
+        settings = None
+    return protected_roots_from_settings(settings)
+
+
+def datastore_conflict(
+    path: Path,
+    protected_roots: list[Path] | tuple[Path, ...] | None = None,
+    search_descendants: bool = True,
+) -> str | None:
+    """Return a reason if writing here would touch a datastore, dataset root, or protected root."""
     path = _resolve(path)
+    if protected_roots is None:
+        protected_roots = _default_protected_roots()
     for root in protected_roots or ():
         protected = _resolve(Path(root))
-        if path == protected or protected in path.parents:
-            return f"{path} is inside the protected root {protected}"
-    marker = _direct_marker(path)
-    if marker:
-        return marker
+        if path == protected or protected in path.parents or path in protected.parents:
+            return f"{path} overlaps the protected root {protected}"
+
+    reason = datastore_root_reason(path)
+    if reason:
+        return reason
     for parent in path.parents:
-        marker = _direct_marker(parent)
-        if marker:
-            return f"{path} is inside a MONAI Label datastore ({marker})"
-    marker = _walk_marker(path)
-    if marker:
-        return f"{path} contains a MONAI Label datastore ({marker})"
+        reason = datastore_root_reason(parent)
+        if reason:
+            return f"{path} is inside a MONAI Label datastore or dataset root ({reason})"
+    if search_descendants:
+        reason = _find_root_below(path)
+        if reason:
+            return f"{path} contains a MONAI Label datastore or dataset root ({reason})"
     return None
+
+
+def refuse_write(
+    path: Path,
+    protected_roots: list[Path] | tuple[Path, ...] | None = None,
+    search_descendants: bool = True,
+) -> None:
+    reason = datastore_conflict(path, protected_roots, search_descendants=search_descendants)
+    if reason:
+        raise RuntimeError(f"refusing to write a MONAI Label datastore: {reason}")
 
 
 def protected_roots_from_settings(settings: dict | None = None, extra: list[str] | None = None) -> list[Path]:

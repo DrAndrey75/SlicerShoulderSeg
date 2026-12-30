@@ -28,7 +28,7 @@ _bootstrap()
 
 from ShoulderSegLib.installer import install_model, install_python_packages, record_acceptance, status  # noqa: E402
 from ShoulderSegLib.models import MODELS  # noqa: E402
-from ShoulderSegLib.settings import get_settings, load_file_config, save_file_config  # noqa: E402
+from ShoulderSegLib.settings import get_settings, load_file_config, save_file_config, save_slicer_secret  # noqa: E402
 
 
 class ModelInstaller(ScriptedLoadableModule):
@@ -139,6 +139,7 @@ class ModelInstallerWidget(ScriptedLoadableModuleWidget):
 
     def saveSettings(self):
         cfg = load_file_config()
+        cfg.pop("llm_api_key", None)
         cfg.update(
             {
                 "python_executable": self.pythonEdit.text,
@@ -147,10 +148,10 @@ class ModelInstallerWidget(ScriptedLoadableModuleWidget):
                 "nninteractive_url": self.nnEdit.text,
                 "remote_url": self.remoteEdit.text,
                 "llm_enabled": bool(self.llmCheck.checked),
-                "llm_api_key": self.keyEdit.text,
             }
         )
         path = save_file_config(cfg)
+        save_slicer_secret("llm_api_key", self.keyEdit.text)
         self.log.setPlainText(f"Saved {path}")
 
     def installPackages(self):

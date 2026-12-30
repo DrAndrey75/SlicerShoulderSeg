@@ -4,8 +4,9 @@ SlicerShoulderSeg technical documentation. Russian user notes are in [../ru/READ
 
 | Document | Contents |
 |---|---|
-| [user-guide.md](user-guide.md) | Install, module workflow, and review |
+| [user-guide.md](user-guide.md) | Install, module workflow, cross-series runs, and LLM-assisted refinement |
 | [cli.md](cli.md) | `orchestrator/shoulder_consensus.py` flags and outputs |
+| [cross-series.md](cross-series.md) | Optional study-level harmonisation |
 | [configuration.md](configuration.md) | Settings precedence, environment variables, and config files |
 | [protocol.md](protocol.md) | Protocol v3.1 overview and cutoff rules |
 | [monai-label.md](monai-label.md) | Companion server and MONAI Label schema |
