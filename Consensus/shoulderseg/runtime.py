@@ -9,7 +9,7 @@ import qt
 import slicer
 
 _HERE = Path(__file__).resolve().parent
-for candidate in (_HERE, _HERE.parent):
+for candidate in (_HERE.parent, _HERE.parent.parent):
     if (candidate / "ShoulderSegLib").is_dir() and str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 

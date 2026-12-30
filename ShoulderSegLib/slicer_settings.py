@@ -38,6 +38,12 @@ def _split_paths(raw: str) -> list[str]:
     return parts
 
 
+def missing_module_paths(settings_file: Path, extension_root: Path) -> list[str]:
+    """Return extension module paths that are absent from the settings file."""
+    found = {str(Path(item).resolve()) for item in read_additional_paths(settings_file)}
+    return [item for item in module_paths(extension_root) if item not in found]
+
+
 def read_additional_paths(settings_file: Path) -> list[str]:
     path = Path(settings_file)
     if not path.is_file():

@@ -14,7 +14,7 @@ import slicer
 filePath = __file__
 
 _HERE = Path(__file__).resolve().parent
-for candidate in (_HERE, _HERE.parent):
+for candidate in (_HERE.parent, _HERE.parent.parent):
     if (candidate / "ShoulderSegLib").is_dir() and str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
@@ -130,21 +130,21 @@ class ShoulderSegSubjectHierarchyPlugin:
         return item_id
 
     def onSeries(self):
-        from shoulderseg_runtime import run_consensus_on_volumes
+        from shoulderseg.runtime import run_consensus_on_volumes
 
         item_id = self._current()
         node = slicer.mrmlScene.GetSubjectHierarchyNode().GetItemDataNode(item_id)
         run_consensus_on_volumes([node], cross_series=False)
 
     def onStudy(self):
-        from shoulderseg_runtime import run_consensus_on_volumes
+        from shoulderseg.runtime import run_consensus_on_volumes
 
         item_id = self._current()
         volumes = _child_volumes(item_id)
         run_consensus_on_volumes(volumes, cross_series=len(volumes) >= 2)
 
     def onProtocol(self):
-        from shoulderseg_runtime import check_segmentation_node
+        from shoulderseg.runtime import check_segmentation_node
 
         item_id = self._current()
         node = slicer.mrmlScene.GetSubjectHierarchyNode().GetItemDataNode(item_id)
@@ -162,6 +162,7 @@ def register_plugin():
     if existing is not None:
         return existing
     scripted = slicer.qSlicerSubjectHierarchyScriptedPlugin(None)
-    scripted.setPythonSource(filePath)
+    if not scripted.setPythonSource(filePath):
+        raise RuntimeError(f"Subject Hierarchy plugin source failed to load: {filePath}")
     _PLUGIN = ShoulderSegSubjectHierarchyPlugin(scripted)
     return scripted

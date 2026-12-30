@@ -32,14 +32,14 @@ import MONAILabelExchange  # noqa: E402
 import ModelInstaller  # noqa: E402
 import ShoulderProtocol  # noqa: E402
 import ShoulderRefine  # noqa: E402
-import ShoulderSegSubjectHierarchyPlugin  # noqa: E402
+from shoulderseg.ShoulderSegSubjectHierarchyPlugin import register_plugin  # noqa: E402
 from ShoulderSegLib.annotator_guide import missing_guide_files  # noqa: E402
 
 for module in (Consensus, ShoulderProtocol, ShoulderRefine, MONAILabelExchange, ModelInstaller):
     assert hasattr(module, module.__name__) or True
 
 assert missing_guide_files() == []
-plugin = ShoulderSegSubjectHierarchyPlugin.register_plugin()
+plugin = register_plugin()
 assert plugin is not None
 assert slicer.qSlicerSubjectHierarchyPluginHandler.instance().pluginByName("ShoulderSeg") is not None
 

@@ -5,7 +5,7 @@
 | Path | Role |
 |---|---|
 | `CMakeLists.txt` | Extension metadata and scripted-module build |
-| `Consensus/`, `ShoulderProtocol/`, `ShoulderRefine/`, `MONAILabelExchange/`, `ModelInstaller/` | Scripted Slicer modules |
+| `Consensus/`, `ShoulderProtocol/`, `ShoulderRefine/`, `MONAILabelExchange/`, `ModelInstaller/` | Scripted Slicer modules. Helper scripts stay in a subpackage, because Slicer loads every top-level `.py` file in these folders as a module. |
 | `ShoulderSegLib/` | Shared Python library |
 | `orchestrator/shoulder_consensus.py` | Batch consensus CLI |
 | `monailabel/` | Companion server and label schemas |

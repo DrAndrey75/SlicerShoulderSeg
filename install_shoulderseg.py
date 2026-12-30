@@ -109,17 +109,20 @@ def _add_lib(root: Path) -> None:
         sys.path.insert(0, str(root))
 
 
-def apply_with_slicer(paths: list[str], remove_old: bool) -> None:
+def _settings_paths(current) -> list[str]:
+    if current in (None, "", "@Invalid()", ()):
+        return []
+    if isinstance(current, (list, tuple)):
+        return [str(item) for item in current if str(item).strip()]
+    return [item.strip().strip('"') for item in str(current).split(",") if item.strip().strip('"')]
+
+
+def apply_with_slicer(paths: list[str], remove_old: bool, uninstall: bool = False) -> Path:
+    """Write Additional module paths through Slicer and flush them to the INI."""
     import slicer  # type: ignore
 
     settings = slicer.app.revisionUserSettings()
-    current = settings.value("Modules/AdditionalPaths")
-    if current in (None, "", "@Invalid()"):
-        existing = []
-    elif isinstance(current, (list, tuple)):
-        existing = [str(item) for item in current]
-    else:
-        existing = [item.strip() for item in str(current).split(",") if item.strip()]
+    existing = _settings_paths(settings.value("Modules/AdditionalPaths"))
     kept = []
     for item in existing:
         text = str(item)
@@ -127,16 +130,33 @@ def apply_with_slicer(paths: list[str], remove_old: bool) -> None:
             Path(text).name in {"Consensus", "ShoulderProtocol", "ShoulderRefine", "MONAILabelExchange", "ModelInstaller"}
             and (Path(text).parent / "ShoulderSegLib").is_dir()
         )
+        if uninstall and (old or text in paths):
+            continue
         if remove_old and old and text not in paths:
             continue
         if text not in kept:
             kept.append(text)
-    if not remove_old:
+    if not uninstall:
         for item in paths:
             if item not in kept:
                 kept.append(item)
-    settings.setValue("Modules/AdditionalPaths", kept)
+    # Slicer reads this key as a string list. A single comma-separated string is
+    # rewritten to an empty value on the next start.
+    settings.setValue("Modules/AdditionalPaths", kept if kept else [])
     settings.sync()
+    name = settings.fileName()
+    if not name:
+        raise RuntimeError("Slicer revision settings file is unknown")
+    return Path(name)
+
+
+def _in_slicer() -> bool:
+    try:
+        import slicer  # type: ignore
+
+        return slicer.app is not None
+    except Exception:
+        return False
 
 
 def ask_restart(uninstall: bool = False) -> None:
@@ -174,36 +194,84 @@ def main(argv: list[str] | None = None) -> int:
 
     settings_file = args.settings_file or revision_settings_file()
     if settings_file is None:
-        raise SystemExit("Could not find the Slicer revision settings file. Pass --settings-file.")
+        print("INSTALL_FAILED")
+        print("Could not find the Slicer revision settings file. Pass --settings-file.")
+        return 1
 
     if root is not None and (Path(root) / "ShoulderSegLib").is_dir():
         _add_lib(Path(root))
-    from ShoulderSegLib.slicer_settings import install_paths, module_paths, uninstall_paths
+    from ShoulderSegLib.slicer_settings import (
+        backup_settings,
+        install_paths,
+        missing_module_paths,
+        module_paths,
+        read_additional_paths,
+        uninstall_paths,
+    )
+
+    settings_file = Path(settings_file)
+    in_slicer = _in_slicer()
+    try:
+        if in_slicer:
+            backup = backup_settings(settings_file)
+            wanted = module_paths(Path(root)) if root is not None and (Path(root) / "Consensus").is_dir() else []
+            written = apply_with_slicer(wanted, remove_old=True, uninstall=args.uninstall)
+            settings_file = written
+            result = {"backup": None if backup is None else str(backup), "added": wanted, "removed": []}
+        elif args.uninstall:
+            result = uninstall_paths(settings_file, Path(root) if root and (Path(root) / "Consensus").is_dir() else None)
+        else:
+            result = install_paths(settings_file, Path(root))
+    except Exception as exc:
+        print("INSTALL_FAILED")
+        print(str(exc))
+        return 1
+
+    # Re-read the INI after the write. Inside Slicer this happens only after settings.sync().
+    stored = read_additional_paths(settings_file)
+    if args.uninstall:
+        wanted_now = set(module_paths(Path(root))) if root is not None and (Path(root) / "Consensus").is_dir() else set()
+        leftover = [item for item in stored if str(Path(item).resolve()) in wanted_now]
+        ok = not leftover
+    else:
+        missing = missing_module_paths(settings_file, Path(root))
+        ok = not missing
 
     if args.uninstall:
-        result = uninstall_paths(Path(settings_file), Path(root) if root and (Path(root) / "Consensus").is_dir() else None)
-        print("Removed paths:")
-        for item in result["removed"]:
-            print("  " + item)
+        print("Removed SlicerShoulderSeg module paths." if ok else "INSTALL_FAILED")
     else:
-        result = install_paths(Path(settings_file), Path(root))
         print("Extension root: " + str(root))
-        print("Added paths:")
-        for item in result["added"] or ["(already registered)"]:
+        print("Module paths:")
+        for item in module_paths(Path(root)):
             print("  " + item)
-        if result["removed"]:
-            print("Removed older SlicerShoulderSeg paths:")
-            for item in result["removed"]:
-                print("  " + item)
-        try:
-            apply_with_slicer(module_paths(Path(root)), remove_old=True)
-        except Exception:
-            pass
     if result.get("backup"):
         print("Settings backup: " + result["backup"])
     print("Settings file: " + str(settings_file))
-    ask_restart(args.uninstall)
-    return 0
+    if ok:
+        print("INSTALL_OK" if not args.uninstall else "UNINSTALL_OK")
+        ask_restart(args.uninstall)
+        return 0
+    print("INSTALL_FAILED")
+    if args.uninstall:
+        print("These module paths are still in the settings file:")
+        for item in leftover:
+            print("  " + item)
+    else:
+        print("These module paths were not written:")
+        for item in missing:
+            print("  " + item)
+    return 1
+
+
+def _finish(code: int) -> None:
+    """Leave a headless Slicer process without a forced interpreter shutdown."""
+    if _in_slicer():
+        import slicer  # type: ignore
+
+        if slicer.util.mainWindow() is None:
+            slicer.app.exit(code)
+            return
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":
@@ -211,4 +279,4 @@ if __name__ == "__main__":
     argv = sys.argv[1:]
     if argv and argv[0] == "--":
         argv = argv[1:]
-    raise SystemExit(main(argv))
+    _finish(main(argv))

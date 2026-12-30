@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from ShoulderSegLib.hierarchy_actions import ACTION_PROTOCOL, ACTION_SERIES, ACTION_STUDY, actions_for_item, should_harmonise
-from ShoulderSegLib.slicer_settings import install_paths, read_additional_paths, uninstall_paths
+from ShoulderSegLib.slicer_settings import install_paths, missing_module_paths, read_additional_paths, uninstall_paths
 
 
 def test_installer_registers_module_paths_and_removes_old(tmp_path):
@@ -38,6 +38,17 @@ def test_installer_registers_module_paths_and_removes_old(tmp_path):
     assert str((extension / "Consensus").resolve()) not in left
     assert "/opt/other/Module" in left
     assert removed["removed"]
+    assert missing_module_paths(settings, extension)
+
+
+def test_module_folders_expose_only_the_scripted_module():
+    module_dirs = ("Consensus", "ShoulderProtocol", "ShoulderRefine", "MONAILabelExchange", "ModelInstaller")
+    for name in module_dirs:
+        folder = ROOT / name
+        top_level = sorted(path.name for path in folder.glob("*.py"))
+        assert top_level == [f"{name}.py"], (name, top_level)
+    assert (ROOT / "Consensus" / "shoulderseg" / "ShoulderSegSubjectHierarchyPlugin.py").is_file()
+    assert (ROOT / "Consensus" / "shoulderseg" / "runtime.py").is_file()
 
 
 def test_hierarchy_actions():

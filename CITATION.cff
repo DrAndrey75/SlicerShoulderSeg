@@ -4,7 +4,7 @@ title: SlicerShoulderSeg
 abstract: 3D Slicer extension for consensus AI pre-labelling of shoulder MRI bones and muscles, protocol v3.1 checks, and MONAI Label mask exchange. Outputs are AI pre-labels and require expert review.
 type: software
 version: 0.3.0
-date-released: 2026-12-29
+date-released: 2026-12-30
 license: Apache-2.0
 repository-code: https://github.com/DrAndrey75/SlicerShoulderSeg
 url: https://github.com/DrAndrey75/SlicerShoulderSeg

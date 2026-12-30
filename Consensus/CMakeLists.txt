@@ -2,8 +2,9 @@ set(MODULE_NAME Consensus)
 
 set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}.py
-  ShoulderSegSubjectHierarchyPlugin.py
-  shoulderseg_runtime.py
+  shoulderseg/__init__.py
+  shoulderseg/ShoulderSegSubjectHierarchyPlugin.py
+  shoulderseg/runtime.py
   )
 
 set(MODULE_PYTHON_RESOURCES

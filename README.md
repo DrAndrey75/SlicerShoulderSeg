@@ -61,7 +61,7 @@ The same installer can be run from a checkout:
 Slicer --no-main-window --python-script install_shoulderseg.py
 ```
 
-It registers the module folders in the Slicer revision settings file, backs that file up, and asks you to restart Slicer. Use `--uninstall` to remove the paths. Until a release publishes `install_shoulderseg.py` as an asset, run the installer from the source tree or from the release zip.
+It registers the module folders in the Slicer revision settings file, backs that file up, flushes the settings, re-reads the INI, and prints `INSTALL_OK` or `INSTALL_FAILED`. Restart Slicer after a successful install. Use `--uninstall` to remove the paths. Until a release publishes `install_shoulderseg.py` as an asset, run the installer from the source tree or from the release zip.
 
 ## Install from the Extensions Manager
 

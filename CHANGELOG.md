@@ -2,7 +2,7 @@
 
 All notable changes to SlicerShoulderSeg are recorded here. The format follows Keep a Changelog. Versions follow the extension version in `ShoulderSegLib/version.py`.
 
-## 0.3.0 — 2026-12-29
+## 0.3.0 — 2026-12-30
 
 ### Added
 
@@ -24,6 +24,8 @@ All notable changes to SlicerShoulderSeg are recorded here. The format follows K
 - Label 18 stays the lateral clavicle piece on a short clavicle. Shared H, G, A, and C cuts are checked after overlap resolution, and a rejected cut falls back to the per-series fragment.
 - Glenoid, acromion, and coracoid are cut on separate axes. Overlapping voxels go to the nearest fragment, a tilted shared-plane source is skipped, and the cross-series report records each plane origin and normal.
 - A tilted target series uses the mapped shared frame for scapular fragment limits. Label 16 keeps only the humeral-head component nearest the head seed.
+- The installer writes Additional module paths through Slicer, calls `settings.sync()`, re-reads the revision INI, and prints `INSTALL_OK` or `INSTALL_FAILED`.
+- Consensus helper scripts live in the `shoulderseg` package, so Slicer no longer tries to load them as modules. The Subject Hierarchy plugin still registers at startup.
 
 ## 0.2.2 — 2026-12-29
 

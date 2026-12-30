@@ -75,15 +75,15 @@ class Consensus(ScriptedLoadableModule):
 
     def registerContextMenu(self):
         try:
-            import ShoulderSegSubjectHierarchyPlugin
+            from shoulderseg.ShoulderSegSubjectHierarchyPlugin import register_plugin
 
-            ShoulderSegSubjectHierarchyPlugin.register_plugin()
+            register_plugin()
         except Exception as exc:
             print(f"ShoulderSeg context menu was not registered: {exc}")
         try:
-            import shoulderseg_runtime
+            from shoulderseg.runtime import install_file_drop
 
-            shoulderseg_runtime.install_file_drop()
+            install_file_drop()
         except Exception as exc:
             print(f"ShoulderSeg file drop was not registered: {exc}")
 
@@ -228,9 +228,9 @@ class ConsensusWidget(ScriptedLoadableModuleWidget):
         )
         if not path:
             return
-        import shoulderseg_runtime
+        from shoulderseg.runtime import run_consensus_on_path
 
-        shoulderseg_runtime.run_consensus_on_path(Path(path))
+        run_consensus_on_path(Path(path))
 
     def start(self, dry=False):
         if self.proc and self.proc.state() != qt.QProcess.NotRunning:
