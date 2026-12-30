@@ -13,6 +13,7 @@ All notable changes to SlicerShoulderSeg are recorded here. The format follows K
 - Optional LLM-assisted refinement with whitelist edits. Off by default.
 - Citation metadata for the Zenodo concept DOI `10.5281/zenodo.25764469`.
 - LLM provider presets for OpenAI, xAI (Grok), OpenRouter, Anthropic, Google Gemini, a custom OpenAI-compatible server, and optional local Ollama.
+- Documentation version 3.1.1 (2026-12-30): glenoid labrum section in the anatomy atlas, short Russian prompt instruction, and shoulder_master_v4 label schema (38 glenoid_labrum, 39 tear_glenoid_labrum). Labrum results must be re-checked across sequences and planes.
 
 ### Fixed
 

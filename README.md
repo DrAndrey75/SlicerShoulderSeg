@@ -207,6 +207,9 @@ Protocol v3.1 text is included under Apache-2.0 with the co-authors' consent. Se
 | [docs/en/cli.md](docs/en/cli.md) | Command-line reference |
 | [docs/en/configuration.md](docs/en/configuration.md) | Settings, environment variables, and config files |
 | [docs/en/protocol.md](docs/en/protocol.md) | Protocol v3.1 overview |
+| [Resources/Protocol/anatomy_atlas.md](Resources/Protocol/anatomy_atlas.md#6-суставная-губа-гленоида-shoulder_master_v4-метки-38-и-39) | Detailed anatomy atlas; section 6: glenoid labrum (Russian) |
+| [Resources/Protocol/labrum_prompt_short_ru.md](Resources/Protocol/labrum_prompt_short_ru.md) | Short glenoid labrum prompt: re-check across sequences and planes |
+| [Resources/Protocol/shoulder_master_v4.json](Resources/Protocol/shoulder_master_v4.json) | Label schema v4, including glenoid labrum 38 and labral tear 39 |
 | [docs/en/monai-label.md](docs/en/monai-label.md) | MONAI Label companion |
 | [docs/en/developer.md](docs/en/developer.md) | Layout, tests, and release archives |
 | [docs/en/licences.md](docs/en/licences.md) | Licence table |
